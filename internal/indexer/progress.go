@@ -110,6 +110,12 @@ func (t *Tracker) activeGeneration(generation uint64) {
 	t.mu.Unlock()
 }
 
+func (t *Tracker) targetGeneration(generation uint64) {
+	t.mu.Lock()
+	t.status.TargetGeneration = generation
+	t.mu.Unlock()
+}
+
 func (t *Tracker) warn(warning string) {
 	if warning == "" {
 		return

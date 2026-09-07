@@ -17,6 +17,18 @@ func TestExtractTermsFindsPathsAndSymbols(t *testing.T) {
 	}
 }
 
+func TestExtractTermsKeepsLowercaseCodeLiterals(t *testing.T) {
+	got := extractTerms("Find the webhook endpoint and webhooks routes")
+	for _, term := range []string{"webhook", "endpoint", "webhooks", "routes"} {
+		if !contains(got, term) {
+			t.Fatalf("missing %q in %v", term, got)
+		}
+	}
+	if russian := extractTerms("Где находится endpoint вебхуков?"); !contains(russian, "webhook") || !contains(russian, "webhooks") {
+		t.Fatalf("webhook aliases missing in %v", russian)
+	}
+}
+
 func TestMaxTokensDefaultsAndClamps(t *testing.T) {
 	if normalizedMaxTokens(0) != 3500 || normalizedMaxTokens(1) != 256 || normalizedMaxTokens(20_000) != 12_000 {
 		t.Fatal("max token bounds changed")
@@ -31,6 +43,45 @@ func TestRRFKeepsExactSymbolFirst(t *testing.T) {
 	got := rank(lists, []string{"GetUser"})
 	if got[0].ID != "C1" {
 		t.Fatalf("exact symbol lost priority: %+v", got)
+	}
+}
+
+func TestRankBoostsWebhookPathsAndRouteDeclarations(t *testing.T) {
+	got := rank([][]core.Candidate{{
+		{ID: "noise", Path: "internal/application/controllers/customer.go", Symbol: "controllers.CustomerController.RegisterRoutes", Content: "customers.GET(\"\", controller.List)", Weight: 1},
+		{ID: "service", Path: "internal/application/services/webhook/service.go", Symbol: "webhook.Service", Content: "type Service struct{}", Weight: 1},
+		{ID: "route", Path: "internal/application/controllers/base.go", Symbol: "controllers.Api.init", Content: "webhooks := brands.Group(\"/webhooks\")\nwebhooks.GET(\"\", controller.List)", Weight: 1},
+	}}, extractTerms("webhook endpoint routes"))
+
+	if got[0].ID != "route" || got[1].ID != "service" {
+		t.Fatalf("ranked candidates = %+v", got)
+	}
+}
+
+func TestRankPrefersCanonicalSymbolOverWholeFileDuplicate(t *testing.T) {
+	got := rank([][]core.Candidate{{
+		{ID: "file", Path: "internal/domain/webhook.go", Symbol: "internal/domain/webhook.go", StartLine: 1, Content: "type Webhook struct{}", Weight: 1},
+		{ID: "type", Path: "internal/domain/webhook.go", Symbol: "domain.Webhook", StartLine: 20, Content: "type Webhook struct{}", Weight: 1},
+	}}, []string{"webhook"})
+	if got[0].ID != "type" {
+		t.Fatalf("ranked candidates = %+v", got)
+	}
+}
+
+func TestFocusCandidateNarrowsDenseLiteralBlock(t *testing.T) {
+	candidate := core.Candidate{
+		Path: "internal/application/controllers/base.go", StartLine: 390, EndLine: 415,
+		Content: strings.Join([]string{
+			"before", "before", "before", "before", "before", "before", "before", "before", "before", "before",
+			"webhooks := brands.Group(\"/webhooks\")",
+			"webhooks.GET(\"\", controller.List)",
+			"webhooks.POST(\"\", controller.Create)",
+			"after", "after", "after", "after", "after", "after", "after", "after", "after", "after", "after", "after", "after",
+		}, "\n"),
+	}
+	got := focusCandidate(candidate, []string{"webhook", "webhooks", "endpoint"})
+	if got.StartLine != 400 || got.EndLine != 402 || strings.Contains(got.Content, "before") || strings.Contains(got.Content, "after") {
+		t.Fatalf("focused candidate = %+v", got)
 	}
 }
 

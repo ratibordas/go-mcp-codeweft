@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,6 +81,65 @@ func TestMalformedSynthesisCannotSupplyEvidenceText(t *testing.T) {
 	}
 }
 
+func TestSynthesisWithoutValidCitationsReportsInsufficientEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeEvidenceFile(t, root, "api.go", "func Unrelated() {}\n")
+	manifest := evidenceManifest(root, "api.go")
+	store := &fakeSearchStore{code: []core.Candidate{{Type: "code", Path: "api.go", Symbol: "Unrelated", FileHash: manifest["api.go"].Hash, StartLine: 1, EndLine: 1, Content: "func Unrelated() {}", Weight: 1}}}
+	generator := &fakeGenerator{responses: []string{`{"summary":"No endpoint exists.","citations":[]}`}}
+
+	result, err := New(Config{ProjectID: "p", Root: root, Freshener: &contextFreshener{manifest: manifest}, Store: store, Generator: generator}).SearchContext(
+		context.Background(), core.SearchRequest{Question: "Unrelated endpoint"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Summary != "Local synthesis returned no valid citations. Relevant ranked evidence follows." || !containsText(result.Warnings, "no valid citations") {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestSynthesisFallbackIdentifiesRouteRegistration(t *testing.T) {
+	root := t.TempDir()
+	writeEvidenceFile(t, root, "base.go", "package api\nwebhooks := group.Group(\"/webhooks\")\n")
+	manifest := evidenceManifest(root, "base.go")
+	store := &fakeSearchStore{code: []core.Candidate{{
+		Type: "code", Path: "base.go", Symbol: "api.init", FileHash: manifest["base.go"].Hash,
+		StartLine: 2, EndLine: 2, Content: `webhooks := group.Group("/webhooks")`, Weight: 1,
+	}}}
+	generator := &fakeGenerator{responses: []string{`{"summary":"Unknown.","citations":[]}`}}
+
+	result, err := New(Config{ProjectID: "p", Root: root, Freshener: &contextFreshener{manifest: manifest}, Store: store, Generator: generator}).SearchContext(
+		context.Background(), core.SearchRequest{Question: "api.init webhook endpoint"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Summary != "HTTP route registration is in base.go:2 (api.init) [C1]. Related ranked evidence follows." {
+		t.Fatalf("summary = %q", result.Summary)
+	}
+}
+
+func TestSynthesisFallbackKeepsOneCanonicalSymbolPerPath(t *testing.T) {
+	root := t.TempDir()
+	writeEvidenceFile(t, root, "webhook.go", "package webhook\ntype Webhook struct{}\n")
+	writeEvidenceFile(t, root, "service.go", "package webhook\ntype Service struct{}\n")
+	manifest := evidenceManifest(root, "webhook.go", "service.go")
+	store := &fakeSearchStore{code: []core.Candidate{
+		{Type: "code", Path: "webhook.go", Symbol: "webhook.go", FileHash: manifest["webhook.go"].Hash, StartLine: 1, EndLine: 2, Content: "package webhook\ntype Webhook struct{}", Weight: 1},
+		{Type: "code", Path: "webhook.go", Symbol: "webhook.Webhook", FileHash: manifest["webhook.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Webhook struct{}", Weight: 1},
+		{Type: "code", Path: "service.go", Symbol: "webhook.Service", FileHash: manifest["service.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Service struct{}", Weight: 1},
+	}}
+	generator := &fakeGenerator{responses: []string{`{"summary":"Unknown.","citations":[]}`}}
+
+	result, err := New(Config{ProjectID: "p", Root: root, Freshener: &contextFreshener{manifest: manifest}, Store: store, Generator: generator}).SearchContext(
+		context.Background(), core.SearchRequest{Question: "webhook.Webhook"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Evidence) != 2 || result.Evidence[0].Symbol != "webhook.Webhook" || result.Evidence[1].Symbol != "webhook.Service" {
+		t.Fatalf("evidence = %+v", result.Evidence)
+	}
+}
+
 func TestFinalBudgetSkipsWholeEvidence(t *testing.T) {
 	root := t.TempDir()
 	one := strings.Repeat("a", 700)
@@ -105,6 +165,53 @@ func TestFinalBudgetSkipsWholeEvidence(t *testing.T) {
 func TestModelSchemasAreValidJSON(t *testing.T) {
 	if !json.Valid(expansionSchema) || !json.Valid(synthesisSchema) {
 		t.Fatal("model schema is invalid JSON")
+	}
+}
+
+func TestGroupedCitationMarkersAreValidatedIndividually(t *testing.T) {
+	markers := citationMarkers("Use [C1, C2] and reject [X9].")
+	if !markers["C1"] || !markers["C2"] || !markers["X9"] {
+		t.Fatalf("markers = %v", markers)
+	}
+	got := removeRejectedMarkers("Use [C1, C2] and reject [X9].", map[string]bool{"C1": true, "C2": true})
+	if got != "Use [C1, C2] and reject ." {
+		t.Fatalf("summary = %q", got)
+	}
+}
+
+func TestSynthesisKeepsAtMostOneCitationPerPath(t *testing.T) {
+	service := New(Config{Generator: &fakeGenerator{responses: []string{`{"summary":"Use [C1, C2, C3].","citations":["C1","C2","C3"]}`}}})
+	_, citations, err := service.synthesize(context.Background(), "webhook", []core.Candidate{
+		{ID: "C1", Path: "webhook.go", Symbol: "webhook.Webhook"},
+		{ID: "C2", Path: "webhook.go", Symbol: "webhook.Webhook.TableName"},
+		{ID: "C3", Path: "service.go", Symbol: "webhook.Service"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(citations, []string{"C1", "C3"}) {
+		t.Fatalf("citations = %v", citations)
+	}
+}
+
+func TestSearchContextSupplementsSparseModelCitations(t *testing.T) {
+	root := t.TempDir()
+	writeEvidenceFile(t, root, "webhook.go", "package webhook\ntype Webhook struct{}\n")
+	writeEvidenceFile(t, root, "service.go", "package webhook\ntype Service struct{}\n")
+	manifest := evidenceManifest(root, "webhook.go", "service.go")
+	store := &fakeSearchStore{code: []core.Candidate{
+		{Type: "code", Path: "webhook.go", Symbol: "webhook.Webhook", FileHash: manifest["webhook.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Webhook struct{}", Weight: 1},
+		{Type: "code", Path: "service.go", Symbol: "webhook.Service", FileHash: manifest["service.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Service struct{}", Weight: 1},
+	}}
+	generator := &fakeGenerator{responses: []string{`{"summary":"Use [C1].","citations":["C1"]}`}}
+
+	result, err := New(Config{ProjectID: "p", Root: root, Freshener: &contextFreshener{manifest: manifest}, Store: store, Generator: generator}).SearchContext(
+		context.Background(), core.SearchRequest{Question: "webhook.Webhook"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Evidence) != 2 {
+		t.Fatalf("evidence = %+v", result.Evidence)
 	}
 }
 

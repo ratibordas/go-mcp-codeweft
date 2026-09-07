@@ -9,6 +9,8 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+const codeSearchPool = 500
+
 const activeFilesCTE = `WITH active_files AS (
     SELECT project_id, path,
         tupleElement(state, 1) AS file_hash,
@@ -41,7 +43,7 @@ func (s *Store) SearchCode(ctx context.Context, projectID, query string, paths [
         LIMIT ?`
 	args := []any{projectID, projectID, normalized}
 	args = append(args, pathArgs...)
-	args = append(args, 50)
+	args = append(args, codeSearchPool)
 	rows, err := s.conn.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search code: %w", err)
@@ -264,6 +266,24 @@ func rankLexical(candidates []core.Candidate, limit int) []core.Candidate {
 		}
 		return candidates[i].ID < candidates[j].ID
 	})
+	selected := make([]bool, len(candidates))
+	counts := map[string]int{}
+	diverse := make([]core.Candidate, 0, len(candidates))
+	for round := 0; round < 3; round++ {
+		for index, candidate := range candidates {
+			if !selected[index] && counts[candidate.Path] == round {
+				selected[index] = true
+				counts[candidate.Path]++
+				diverse = append(diverse, candidate)
+			}
+		}
+	}
+	for index, candidate := range candidates {
+		if !selected[index] {
+			diverse = append(diverse, candidate)
+		}
+	}
+	candidates = diverse
 	limit = boundedLimit(limit)
 	if len(candidates) > limit {
 		candidates = candidates[:limit]

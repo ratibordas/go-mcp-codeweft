@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
@@ -78,6 +79,25 @@ func TestDiscoverSupportsCommonJSAndESModules(t *testing.T) {
 		if file.Language != "javascript" {
 			t.Fatalf("unexpected file: %+v", file)
 		}
+	}
+}
+
+func TestDiscoverOnlyReturnsIndexedLanguagesAndResolutionFiles(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n")
+	writeFile(t, root, "view.jsx", "export const View = () => null\n")
+	writeFile(t, root, "notes.md", "# Notes\n")
+	writeFile(t, root, "package.json", "{}\n")
+	writeFile(t, root, "config.yaml", "enabled: true\n")
+	writeFile(t, root, "query.sql", "select 1\n")
+
+	files, err := Discover(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"main.go", "notes.md", "package.json", "view.jsx"}
+	if paths := filePaths(files); !reflect.DeepEqual(paths, want) {
+		t.Fatalf("paths = %q, want %q", paths, want)
 	}
 }
 

@@ -522,6 +522,26 @@ func TestInitializeRestoresStatusWithoutStartingAWrite(t *testing.T) {
 	}
 }
 
+func TestDeltaWithoutChangesKeepsActiveGeneration(t *testing.T) {
+	deps := newDeps()
+	active := state(file("a.go", "package a"), 5)
+	deps.store.ManifestState[active.Path] = active
+	deps.store.LatestRun = indexer.RunSnapshot{State: "ready", TargetGeneration: 5}
+	deps.store.Generation = 6
+	idx := indexer.New(deps.config())
+
+	result, err := idx.Sync(context.Background(), indexer.Delta, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Generation != 5 || deps.store.Generation != 6 || idx.Status().ActiveGeneration != 5 {
+		t.Fatalf("result=%+v next_generation=%d status=%+v", result, deps.store.Generation, idx.Status())
+	}
+	if len(deps.store.Derived) != 0 || len(deps.store.Activated) != 0 {
+		t.Fatalf("no-op sync wrote derived state: derived=%v activated=%v", deps.store.Derived, deps.store.Activated)
+	}
+}
+
 type dependencies struct {
 	store     *testutil.FakeStore
 	planner   *fakePlanner

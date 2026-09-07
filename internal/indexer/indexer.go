@@ -461,15 +461,12 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	startGeneration := i.tracker.statusSnapshot().ActiveGeneration
 	recordedHead := i.recordedHead
 	dirtyPaths := append([]string(nil), i.dirtyPaths...)
+	hasEmbeddingPending := len(i.embedPending) != 0
 	i.mu.Unlock()
-	generation, err := i.cfg.Store.NextGeneration(ctx, i.cfg.ProjectID)
-	if err != nil {
-		return result, err
-	}
-	result.Generation = generation
+	result.Generation = startGeneration
 	tracker := newTracker(i.cfg.Now, i.cfg.HistoricRates)
 	tracker.setEmitter(func(progress core.Progress, mandatory bool) { broadcast(current, progress, mandatory) })
-	tracker.begin(generation)
+	tracker.begin(startGeneration)
 	tracker.activeGeneration(startGeneration)
 	i.mu.Lock()
 	i.tracker = tracker
@@ -501,6 +498,31 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	}
 	current.seal()
 	result.Warnings = append(result.Warnings, plan.Warnings...)
+	if current.mode == Delta && len(plan.Changed) == 0 && len(plan.Deleted) == 0 && !hasEmbeddingPending {
+		result.Warnings = sortedUnique(result.Warnings)
+		for _, warning := range result.Warnings {
+			tracker.warn(warning)
+		}
+		tracker.advance(0, 0, 0, 0)
+		i.mu.Lock()
+		i.recordedHead = plan.Head
+		i.dirtyPaths = append([]string(nil), plan.DirtyPaths...)
+		i.mu.Unlock()
+		status := tracker.runStatusSnapshot()
+		finished := i.cfg.Now()
+		run := runSnapshot(runID, i.cfg.ProjectID, current.mode, started, &finished, startGeneration, startGeneration, plan, status, "ready", "")
+		terminalWriteAttempted = true
+		if err := i.cfg.Store.WriteRun(ctx, run); err != nil {
+			return result, err
+		}
+		return result, nil
+	}
+	generation, err := i.cfg.Store.NextGeneration(ctx, i.cfg.ProjectID)
+	if err != nil {
+		return result, err
+	}
+	result.Generation = generation
+	tracker.targetGeneration(generation)
 	inputs, skipped, capturedDeletes, capturePending, warnings, err := i.captureInputs(ctx, plan, manifest)
 	if err != nil {
 		return result, err

@@ -25,18 +25,14 @@ type File struct {
 }
 
 var extensions = map[string][2]string{
-	".adoc": {"document", "asciidoc"}, ".bash": {"code", "bash"}, ".c": {"code", "c"}, ".cc": {"code", "cpp"},
-	".cpp": {"code", "cpp"}, ".cs": {"code", "csharp"}, ".css": {"code", "css"}, ".go": {"code", "go"},
-	".h": {"code", "c"}, ".hpp": {"code", "cpp"}, ".html": {"code", "html"}, ".java": {"code", "java"},
-	".js": {"code", "javascript"}, ".json": {"document", "json"}, ".jsx": {"code", "javascript"}, ".kt": {"code", "kotlin"},
-	".cjs": {"code", "javascript"},
-	".kts": {"code", "kotlin"}, ".lua": {"code", "lua"}, ".md": {"document", "markdown"}, ".mdx": {"document", "markdown"},
-	".m": {"code", "objective-c"}, ".mm": {"code", "objective-cpp"}, ".php": {"code", "php"}, ".py": {"code", "python"},
+	".go":  {"code", "go"},
+	".js":  {"code", "javascript"},
+	".jsx": {"code", "javascript"},
 	".mjs": {"code", "javascript"},
-	".rb":  {"code", "ruby"}, ".rs": {"code", "rust"}, ".rst": {"document", "rst"}, ".scala": {"code", "scala"},
-	".sh": {"code", "shell"}, ".sql": {"code", "sql"}, ".swift": {"code", "swift"}, ".toml": {"document", "toml"},
-	".ts": {"code", "typescript"}, ".tsx": {"code", "typescript"}, ".txt": {"document", "text"}, ".xml": {"document", "xml"},
-	".yaml": {"document", "yaml"}, ".yml": {"document", "yaml"}, ".zsh": {"code", "shell"},
+	".cjs": {"code", "javascript"},
+	".ts":  {"code", "typescript"},
+	".tsx": {"code", "typescript"},
+	".md":  {"document", "markdown"},
 }
 
 func Discover(ctx context.Context, root string) ([]File, error) {

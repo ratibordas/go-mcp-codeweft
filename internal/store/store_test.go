@@ -205,6 +205,19 @@ func TestSearchDocsVectorRejectsInvalidEmbedding(t *testing.T) {
 	}
 }
 
+func TestRankLexicalDiversifiesPathsBeforeLimit(t *testing.T) {
+	candidates := []core.Candidate{
+		{ID: "a1", Path: "a.go", Score: 5},
+		{ID: "a2", Path: "a.go", Score: 4},
+		{ID: "a3", Path: "a.go", Score: 3},
+		{ID: "b1", Path: "b.go", Score: 2},
+	}
+	got := rankLexical(candidates, 2)
+	if len(got) != 2 || got[0].ID != "a1" || got[1].ID != "b1" {
+		t.Fatalf("candidates = %+v", got)
+	}
+}
+
 func TestMigrateCreatesOnlyConfiguredTables(t *testing.T) {
 	db := newRecordingDB()
 	if err := NewWithDB(db).Migrate(context.Background()); err != nil {
@@ -333,7 +346,7 @@ func TestSearchCodeRanksLexicalMatchesAndBindsPaths(t *testing.T) {
 	if strings.Contains(call.query, path) || !strings.Contains(call.query, "units.path IN (?)") {
 		t.Fatalf("path was not represented by a fixed SQL fragment: %#v", call)
 	}
-	if len(call.args) != 5 || call.args[3] != path || call.args[4] != 50 {
+	if len(call.args) != 5 || call.args[3] != path || call.args[4] != 500 {
 		t.Fatalf("path or candidate cap was not bound: %#v", call.args)
 	}
 }

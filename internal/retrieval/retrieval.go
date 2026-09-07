@@ -115,7 +115,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	}()
 
 	found := make(map[string]searchResult, 3)
-	warnings := append([]string(nil), syncResult.Warnings...)
+	warnings := compactIndexWarnings(syncResult.Warnings)
 	for range 3 {
 		result := <-results
 		found[result.kind] = result
@@ -139,15 +139,31 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	if requiredErr != nil {
 		return core.RetrievalResult{}, requiredErr
 	}
+	preliminary := rank(lists, terms)
 	if graphCandidates := expandGraph(s.cfg.Freshener.Graph(), terms, searchPaths, s.cfg.GraphDepth); len(graphCandidates) != 0 {
 		lists = append(lists, graphCandidates)
 	}
-	candidates := withinCandidateBudget(rank(lists, terms), candidateTokenBudget)
+	if graphCandidates := expandCandidateGraph(s.cfg.Freshener.Graph(), preliminary, searchPaths, s.cfg.GraphDepth); len(graphCandidates) != 0 {
+		lists = append(lists, graphCandidates)
+	}
+	candidates := rank(lists, terms)
+	candidates = filterRouteIntent(candidates, terms)
+	for index := range candidates {
+		candidates[index] = focusCandidate(candidates[index], terms)
+	}
+	candidates = withinCandidateBudget(candidates, candidateTokenBudget)
 	sort.Strings(warnings)
 	return core.RetrievalResult{
 		Candidates: candidates, Warnings: unique(warnings), Generation: syncResult.Generation,
 		Indexing: indexing, Retrieval: time.Since(retrievalStarted),
 	}, nil
+}
+
+func compactIndexWarnings(warnings []string) []string {
+	if len(warnings) <= 8 {
+		return append([]string(nil), warnings...)
+	}
+	return []string{fmt.Sprintf("%d index warnings; see index_status", len(warnings))}
 }
 
 func expandPathScopes(scopes []string, manifest map[string]core.FileState) []string {
@@ -214,7 +230,7 @@ func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.
 		return core.ImpactResult{}, errors.New(result.Warnings[0])
 	}
 	result.Generation = syncResult.Generation
-	result.Warnings = append(result.Warnings, syncResult.Warnings...)
+	result.Warnings = append(result.Warnings, compactIndexWarnings(syncResult.Warnings)...)
 	result.Timing.Indexing = indexing
 	result.Timing.Retrieval = time.Since(graphStarted)
 	result.Timing.Total = time.Since(started)
@@ -239,6 +255,42 @@ func expandGraph(g *graph.Graph, terms, paths []string, depth int) []core.Candid
 			}
 			seen[candidateKey(candidate)] = true
 			result = append(result, candidate)
+		}
+	}
+	return result
+}
+
+func expandCandidateGraph(g *graph.Graph, seeds []core.Candidate, paths []string, depth int) []core.Candidate {
+	if g == nil {
+		return nil
+	}
+	allowed := stringSet(paths)
+	result := []core.Candidate{}
+	seen := map[string]bool{}
+	seeded := 0
+	for _, seed := range seeds {
+		if seed.ID == "" || seed.Type == "doc" || seed.Type == "documentation" || seed.Symbol == seed.Path {
+			continue
+		}
+		seeded++
+		for _, match := range g.Neighbors([]string{seed.ID}, graph.Both, depth) {
+			candidate := core.Candidate{
+				ID: match.Unit.ID, Type: match.Unit.Kind, Language: match.Unit.Language, Extension: match.Unit.Extension,
+				Path: match.Unit.Path, Symbol: match.Unit.QualifiedName, Relation: match.Relation, FileHash: match.Unit.FileHash,
+				StartLine: match.Unit.StartLine, EndLine: match.Unit.EndLine, Weight: match.Unit.Weight, Content: match.Unit.Source,
+				Match: fmt.Sprintf("graph_distance_%d", match.Distance),
+			}
+			if candidate.Symbol == "" {
+				candidate.Symbol = match.Unit.Name
+			}
+			if seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
+				continue
+			}
+			seen[candidateKey(candidate)] = true
+			result = append(result, candidate)
+		}
+		if seeded == 12 {
+			break
 		}
 	}
 	return result

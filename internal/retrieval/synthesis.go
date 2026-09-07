@@ -67,8 +67,11 @@ func (s *Service) SearchContext(ctx context.Context, req core.SearchRequest, sin
 			warnings = append(warnings, "synthesis unavailable: "+synthesisErr.Error())
 		} else if len(generatedCitations) == 0 {
 			warnings = append(warnings, "synthesis returned no valid citations")
+			summary = fallbackSummary(candidates)
+			citations = fallbackCitationIDs(candidates, 20)
 		} else {
-			summary, citations = generatedSummary, generatedCitations
+			summary = generatedSummary
+			citations = supplementCitationIDs(generatedCitations, candidates, 20)
 		}
 	}
 	manifest := s.cfg.Freshener.Manifest()
@@ -114,6 +117,73 @@ func (s *Service) SearchContext(ctx context.Context, req core.SearchRequest, sin
 	}, nil
 }
 
+func fallbackSummary(candidates []core.Candidate) string {
+	for _, candidate := range candidates {
+		if !routeDeclaration(strings.ToLower(candidate.Content)) {
+			continue
+		}
+		location := fmt.Sprintf("%s:%d", candidate.Path, candidate.StartLine)
+		if candidate.StartLine != candidate.EndLine {
+			location += fmt.Sprintf("-%d", candidate.EndLine)
+		}
+		symbol := ""
+		if candidate.Symbol != "" {
+			symbol = " (" + candidate.Symbol + ")"
+		}
+		return fmt.Sprintf("HTTP route registration is in %s%s [%s]. Related ranked evidence follows.", location, symbol, candidate.ID)
+	}
+	return "Local synthesis returned no valid citations. Relevant ranked evidence follows."
+}
+
+func supplementCitationIDs(primary []string, candidates []core.Candidate, limit int) []string {
+	paths := make(map[string]string, len(candidates))
+	for _, candidate := range candidates {
+		paths[candidate.ID] = candidate.Path
+	}
+	result := make([]string, 0, limit)
+	seenIDs := map[string]bool{}
+	seenPaths := map[string]bool{}
+	for _, ids := range [][]string{primary, fallbackCitationIDs(candidates, limit)} {
+		for _, id := range ids {
+			if seenIDs[id] || seenPaths[paths[id]] || len(result) == limit {
+				continue
+			}
+			seenIDs[id] = true
+			seenPaths[paths[id]] = true
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+func fallbackCitationIDs(candidates []core.Candidate, limit int) []string {
+	paths := make([]string, 0, limit)
+	selected := map[string]core.Candidate{}
+	for _, candidate := range candidates {
+		key := candidate.Path
+		if key == "" {
+			key = candidate.ID
+		}
+		current, exists := selected[key]
+		if !exists {
+			if len(paths) == limit {
+				continue
+			}
+			paths = append(paths, key)
+			selected[key] = candidate
+			continue
+		}
+		if current.Symbol == current.Path && candidate.Symbol != candidate.Path {
+			selected[key] = candidate
+		}
+	}
+	result := make([]string, 0, len(paths))
+	for _, key := range paths {
+		result = append(result, selected[key].ID)
+	}
+	return result
+}
+
 func (s *Service) expand(ctx context.Context, question string) ([]string, error) {
 	prompt := "Return JSON only. Suggest at most six short search terms for this codebase question. Do not return paths or shell syntax.\nQuestion: " + question
 	response, err := s.cfg.Generator.Generate(ctx, core.GenerateRequest{Prompt: prompt, Schema: expansionSchema})
@@ -145,7 +215,7 @@ func (s *Service) synthesize(ctx context.Context, question string, candidates []
 		ID, Type, Path, Symbol, Heading, Content string
 		StartLine, EndLine                       uint32
 	}
-	const instruction = "Return JSON only. Answer using only the supplied evidence. Cite only supplied IDs in the summary. Do not create snippets or quotes.\nQuestion: "
+	const instruction = "Return JSON only. Answer using only the supplied evidence. Cite only supplied IDs in the summary, with at most one ID per file and 20 IDs total. Do not create snippets or quotes. Never infer non-existence from missing evidence. If evidence is insufficient, say so and return no citations.\nQuestion: "
 	items := make([]promptCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		item := promptCandidate{
@@ -179,16 +249,23 @@ func (s *Service) synthesize(ctx context.Context, question string, candidates []
 		return "", nil, err
 	}
 	allowed := map[string]bool{}
+	paths := map[string]string{}
 	for _, item := range items {
 		allowed[item.ID] = true
+		paths[item.ID] = item.Path
 	}
 	markers := citationMarkers(decoded.Summary)
 	valid := []string{}
 	seen := map[string]bool{}
+	seenPaths := map[string]bool{}
 	for _, id := range decoded.Citations {
-		if allowed[id] && markers[id] && !seen[id] {
+		if allowed[id] && markers[id] && !seen[id] && !seenPaths[paths[id]] {
 			seen[id] = true
+			seenPaths[paths[id]] = true
 			valid = append(valid, id)
+			if len(valid) == 20 {
+				break
+			}
 		}
 	}
 	return removeRejectedMarkers(decoded.Summary, stringSet(valid)), valid, nil
@@ -271,8 +348,10 @@ func citationMarkers(summary string) map[string]bool {
 			break
 		}
 		close += open + 1
-		if id := summary[open+1 : close]; id != "" && !strings.ContainsAny(id, " []\t\r\n") {
-			markers[id] = true
+		for _, value := range strings.Split(summary[open+1:close], ",") {
+			if id := strings.TrimSpace(value); id != "" && !strings.ContainsAny(id, " []\t\r\n") {
+				markers[id] = true
+			}
 		}
 		start = close + 1
 	}
@@ -280,12 +359,36 @@ func citationMarkers(summary string) map[string]bool {
 }
 
 func removeRejectedMarkers(summary string, allowed map[string]bool) string {
-	for id := range citationMarkers(summary) {
-		if !allowed[id] {
-			summary = strings.ReplaceAll(summary, "["+id+"]", "")
+	var result strings.Builder
+	for start := 0; start < len(summary); {
+		open := strings.IndexByte(summary[start:], '[')
+		if open < 0 {
+			result.WriteString(summary[start:])
+			break
 		}
+		open += start
+		close := strings.IndexByte(summary[open+1:], ']')
+		if close < 0 {
+			result.WriteString(summary[start:])
+			break
+		}
+		close += open + 1
+		result.WriteString(summary[start:open])
+		valid := []string{}
+		for _, value := range strings.Split(summary[open+1:close], ",") {
+			id := strings.TrimSpace(value)
+			if allowed[id] {
+				valid = append(valid, id)
+			}
+		}
+		if len(valid) != 0 {
+			result.WriteByte('[')
+			result.WriteString(strings.Join(valid, ", "))
+			result.WriteByte(']')
+		}
+		start = close + 1
 	}
-	return strings.TrimSpace(summary)
+	return strings.TrimSpace(result.String())
 }
 
 func budgetEvidence(summary string, citations []string, byID map[string]core.Evidence, budget int) (string, []core.Evidence, int, bool) {

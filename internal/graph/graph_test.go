@@ -92,6 +92,43 @@ func TestNeighborsSupportsUpstreamDownstreamAndBoth(t *testing.T) {
 	}
 }
 
+func TestNeighborsBothDoesNotTurnThroughAParent(t *testing.T) {
+	g := New(
+		[]core.CodeUnit{{ID: "package"}, {ID: "file"}, {ID: "sibling"}, {ID: "symbol"}},
+		[]core.CodeEdge{
+			{SourceID: "package", TargetID: "file", Relation: "contains"},
+			{SourceID: "package", TargetID: "sibling", Relation: "contains"},
+			{SourceID: "file", TargetID: "symbol", Relation: "contains"},
+		},
+	)
+
+	if ids := matchIDs(g.Neighbors([]string{"file"}, Both, 2)); !reflect.DeepEqual(ids, []string{"package", "symbol"}) {
+		t.Fatalf("both traversal = %v", ids)
+	}
+}
+
+func TestNeighborsDoesNotExpandAReachedPackage(t *testing.T) {
+	g := New(
+		[]core.CodeUnit{
+			{ID: "file", Kind: "file"},
+			{ID: "symbol", Kind: "function"},
+			{ID: "method", Kind: "function"},
+			{ID: "dependency", Kind: "package"},
+			{ID: "dependency-file", Kind: "file"},
+		},
+		[]core.CodeEdge{
+			{SourceID: "file", TargetID: "symbol", Relation: "contains"},
+			{SourceID: "symbol", TargetID: "method", Relation: "calls"},
+			{SourceID: "file", TargetID: "dependency", Relation: "imports"},
+			{SourceID: "dependency", TargetID: "dependency-file", Relation: "contains"},
+		},
+	)
+
+	if ids := matchIDs(g.Neighbors([]string{"file"}, Downstream, 2)); !reflect.DeepEqual(ids, []string{"dependency", "method", "symbol"}) {
+		t.Fatalf("downstream traversal = %v", ids)
+	}
+}
+
 func TestImpactResolvesExactIDPathAndNameAndReportsAmbiguity(t *testing.T) {
 	g := New(
 		[]core.CodeUnit{
@@ -119,6 +156,24 @@ func TestImpactResolvesExactIDPathAndNameAndReportsAmbiguity(t *testing.T) {
 	ambiguousPath := New([]core.CodeUnit{{ID: "left", Path: "same.go"}, {ID: "right", Path: "same.go"}}, nil)
 	if got := ambiguousPath.Impact("same.go", Downstream, 1); len(got.Warnings) != 1 || got.Origin.ID != "" {
 		t.Fatalf("ambiguous path impact = %+v", got)
+	}
+}
+
+func TestImpactResolvesQualifiedSymbolAndPrefersFileForPath(t *testing.T) {
+	g := New([]core.CodeUnit{
+		{ID: "file", Name: "webhook.go", QualifiedName: "internal/domain/webhook.go", Kind: "file", Path: "internal/domain/webhook.go"},
+		{ID: "type", Name: "Webhook", QualifiedName: "domain.Webhook", Kind: "type", Path: "internal/domain/webhook.go"},
+		{ID: "method", Name: "TableName", QualifiedName: "domain.Webhook.TableName", Kind: "method", Path: "internal/domain/webhook.go"},
+	}, nil)
+
+	if got := g.Impact("domain.Webhook", Downstream, 1); got.Origin.ID != "type" {
+		t.Fatalf("qualified symbol impact = %+v", got)
+	}
+	if got := g.Impact("domain.Webhook.TableName", Downstream, 1); got.Origin.ID != "method" {
+		t.Fatalf("qualified method impact = %+v", got)
+	}
+	if got := g.Impact("internal/domain/webhook.go", Downstream, 1); got.Origin.ID != "file" {
+		t.Fatalf("path impact = %+v", got)
 	}
 }
 

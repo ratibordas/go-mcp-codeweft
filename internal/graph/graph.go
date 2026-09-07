@@ -23,20 +23,22 @@ type Match struct {
 }
 
 type Graph struct {
-	unitsByID map[string]core.CodeUnit
-	idsByPath map[string][]string
-	idsByName map[string][]string
-	out       map[string][]core.CodeEdge
-	in        map[string][]core.CodeEdge
+	unitsByID   map[string]core.CodeUnit
+	idsByPath   map[string][]string
+	idsByName   map[string][]string
+	idsBySymbol map[string][]string
+	out         map[string][]core.CodeEdge
+	in          map[string][]core.CodeEdge
 }
 
 func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	g := &Graph{
-		unitsByID: make(map[string]core.CodeUnit, len(units)),
-		idsByPath: make(map[string][]string),
-		idsByName: make(map[string][]string),
-		out:       make(map[string][]core.CodeEdge),
-		in:        make(map[string][]core.CodeEdge),
+		unitsByID:   make(map[string]core.CodeUnit, len(units)),
+		idsByPath:   make(map[string][]string),
+		idsByName:   make(map[string][]string),
+		idsBySymbol: make(map[string][]string),
+		out:         make(map[string][]core.CodeEdge),
+		in:          make(map[string][]core.CodeEdge),
 	}
 	for _, unit := range units {
 		if unit.ID == "" {
@@ -54,12 +56,18 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 		if unit.Name != "" {
 			g.idsByName[unit.Name] = append(g.idsByName[unit.Name], unit.ID)
 		}
+		if unit.QualifiedName != "" {
+			g.idsBySymbol[unit.QualifiedName] = append(g.idsBySymbol[unit.QualifiedName], unit.ID)
+		}
 	}
 	for key := range g.idsByPath {
 		g.idsByPath[key] = uniqueSorted(g.idsByPath[key])
 	}
 	for key := range g.idsByName {
 		g.idsByName[key] = uniqueSorted(g.idsByName[key])
+	}
+	for key := range g.idsBySymbol {
+		g.idsBySymbol[key] = uniqueSorted(g.idsBySymbol[key])
 	}
 	seen := map[string]bool{}
 	for _, edge := range sortedEdges(edges) {
@@ -87,6 +95,26 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 	if g == nil || (direction != Upstream && direction != Downstream && direction != Both) || depth < 1 || depth > 2 {
 		return nil
 	}
+	if direction == Both {
+		byID := map[string]Match{}
+		for _, match := range append(g.Neighbors(ids, Upstream, depth), g.Neighbors(ids, Downstream, depth)...) {
+			current, exists := byID[match.Unit.ID]
+			if !exists || match.Distance < current.Distance {
+				byID[match.Unit.ID] = match
+			}
+		}
+		result := make([]Match, 0, len(byID))
+		for _, match := range byID {
+			result = append(result, match)
+		}
+		sort.Slice(result, func(i, j int) bool {
+			if result[i].Unit.ID != result[j].Unit.ID {
+				return result[i].Unit.ID < result[j].Unit.ID
+			}
+			return result[i].Distance < result[j].Distance
+		})
+		return result
+	}
 	seen := map[string]int{}
 	queue := make([]walk, 0, len(ids))
 	for _, id := range uniqueSorted(ids) {
@@ -97,6 +125,9 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 	for head := 0; head < len(queue); head++ {
 		current := queue[head]
 		if current.distance == depth {
+			continue
+		}
+		if current.distance > 0 && g.unitsByID[current.id].Kind == "package" {
 			continue
 		}
 		for _, step := range g.steps(current.id, direction) {
@@ -187,10 +218,25 @@ func (g *Graph) resolve(value string) (string, string) {
 	if _, exists := g.unitsByID[value]; exists {
 		return value, ""
 	}
-	if ids := g.idsByPath[value]; len(ids) == 1 {
+	pathIDs := g.idsByPath[value]
+	fileIDs := make([]string, 0, 1)
+	for _, id := range pathIDs {
+		if g.unitsByID[id].Kind == "file" {
+			fileIDs = append(fileIDs, id)
+		}
+	}
+	if len(fileIDs) != 0 {
+		pathIDs = fileIDs
+	}
+	if ids := pathIDs; len(ids) == 1 {
 		return ids[0], ""
 	} else if len(ids) > 1 {
 		return "", fmt.Sprintf("ambiguous path %q: %s", value, strings.Join(ids, ", "))
+	}
+	if ids := g.idsBySymbol[value]; len(ids) == 1 {
+		return ids[0], ""
+	} else if len(ids) > 1 {
+		return "", fmt.Sprintf("ambiguous symbol %q: %s", value, strings.Join(ids, ", "))
 	}
 	if ids := g.idsByName[value]; len(ids) == 1 {
 		return ids[0], ""

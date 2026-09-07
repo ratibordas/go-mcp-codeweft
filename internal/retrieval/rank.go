@@ -21,6 +21,11 @@ var (
 	termToken   = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*`)
 )
 
+var searchStopwords = map[string]bool{
+	"about": true, "also": true, "find": true, "from": true, "into": true,
+	"that": true, "the": true, "this": true, "where": true, "with": true,
+}
+
 func extractTerms(question string) []string {
 	seen := map[string]bool{}
 	terms := []string{}
@@ -34,11 +39,16 @@ func extractTerms(question string) []string {
 	for _, match := range quotedTerm.FindAllStringSubmatch(question, -1) {
 		add(match[1])
 	}
+	if strings.Contains(strings.ToLower(question), "вебхук") {
+		add("webhook")
+		add("webhooks")
+	}
 	for _, heading := range headingTerm.FindAllString(question, -1) {
 		add(heading)
 	}
 	for _, token := range termToken.FindAllString(question, -1) {
-		if strings.ContainsAny(token, "/._") || identifierShaped(token) {
+		lower := strings.ToLower(token)
+		if strings.ContainsAny(token, "/._") || identifierShaped(token) || len(lower) >= 4 && !searchStopwords[lower] {
 			add(token)
 		}
 		if strings.Contains(token, ".") && !strings.Contains(token, "/") {
@@ -120,6 +130,10 @@ func markExact(candidate core.Candidate, terms []string) core.Candidate {
 
 func boostedScore(candidate core.Candidate, terms []string) float64 {
 	boost := 0.0
+	conceptMatch := false
+	lowerPath := strings.ToLower(candidate.Path)
+	lowerSymbol := strings.ToLower(candidate.Symbol)
+	lowerContent := strings.ToLower(candidate.Content)
 	for _, term := range terms {
 		if term == candidate.Path || term == path.Base(candidate.Path) {
 			boost = max(boost, 2)
@@ -130,6 +144,29 @@ func boostedScore(candidate core.Candidate, terms []string) float64 {
 		if candidate.Heading != "" && strings.Contains(strings.ToLower(candidate.Heading), strings.ToLower(term)) {
 			boost = max(boost, .5)
 		}
+		for _, form := range literalForms(term) {
+			if strings.Contains(lowerPath, form) {
+				boost = max(boost, 2.5)
+				if !routeTerm(term) {
+					conceptMatch = true
+				}
+			}
+			if strings.Contains(lowerSymbol, form) {
+				boost = max(boost, 2)
+				if !routeTerm(term) {
+					conceptMatch = true
+				}
+			}
+			if strings.Contains(lowerContent, form) {
+				boost = max(boost, .75)
+				if !routeTerm(term) {
+					conceptMatch = true
+				}
+			}
+		}
+	}
+	if routeIntent(terms) && conceptMatch && routeDeclaration(lowerContent) {
+		boost += 3.5
 	}
 	if candidate.Match == "exact_path" {
 		boost = max(boost, 2)
@@ -147,19 +184,108 @@ func boostedScore(candidate core.Candidate, terms []string) float64 {
 	return score
 }
 
+func literalForms(term string) []string {
+	term = strings.ToLower(strings.TrimSpace(term))
+	if len(term) < 4 {
+		return nil
+	}
+	if strings.HasSuffix(term, "s") && len(term) > 4 {
+		return []string{term, strings.TrimSuffix(term, "s")}
+	}
+	return []string{term}
+}
+
+func routeIntent(terms []string) bool {
+	for _, term := range terms {
+		if routeTerm(term) {
+			return true
+		}
+	}
+	return false
+}
+
+func routeTerm(term string) bool {
+	switch strings.ToLower(term) {
+	case "endpoint", "endpoints", "route", "routes", "router", "http", "echo", "gin":
+		return true
+	}
+	return false
+}
+
+func routeDeclaration(source string) bool {
+	for _, marker := range []string{".group(", ".get(", ".post(", ".patch(", ".delete(", ".put(", "@router"} {
+		if strings.Contains(source, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func filterRouteIntent(candidates []core.Candidate, terms []string) []core.Candidate {
+	if !routeIntent(terms) {
+		return candidates
+	}
+	subjects := []string{}
+	for _, term := range terms {
+		lower := strings.ToLower(term)
+		if !routeTerm(term) && !searchStopwords[lower] {
+			subjects = append(subjects, term)
+		}
+	}
+	if len(subjects) == 0 {
+		return candidates
+	}
+	result := make([]core.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		for _, subject := range subjects {
+			if subjectMatch(candidate, subject) {
+				result = append(result, candidate)
+				break
+			}
+		}
+	}
+	return result
+}
+
+func subjectMatch(candidate core.Candidate, subject string) bool {
+	forms := literalForms(subject)
+	metadata := strings.ToLower(candidate.Path + " " + candidate.Symbol + " " + candidate.Heading)
+	for _, form := range forms {
+		if strings.Contains(metadata, form) {
+			return true
+		}
+	}
+	for _, line := range strings.Split(strings.ToLower(candidate.Content), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if (strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "*")) && !strings.Contains(trimmed, "@router") {
+			continue
+		}
+		for _, form := range forms {
+			if strings.Contains(line, form) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func sourceWeight(candidate core.Candidate) float64 {
-	if candidate.Weight > 0 {
-		return candidate.Weight
+	weight := candidate.Weight
+	if weight <= 0 {
+		weight = 1
 	}
 	lower := strings.ToLower(candidate.Path)
 	if strings.HasSuffix(lower, ".d.ts") {
-		return .5
+		weight *= .5
 	}
 	base := path.Base(lower)
 	if strings.Contains(base, "_test.") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
-		return .6
+		weight *= .6
 	}
-	return 1
+	if candidate.Symbol != "" && candidate.Symbol == candidate.Path {
+		weight *= .8
+	}
+	return weight
 }
 
 func diversify(candidates []core.Candidate) []core.Candidate {
@@ -189,6 +315,46 @@ func withinCandidateBudget(candidates []core.Candidate, budget int) []core.Candi
 		result = append(result, candidate)
 	}
 	return result
+}
+
+func focusCandidate(candidate core.Candidate, terms []string) core.Candidate {
+	if candidate.Type == "doc" || candidate.Type == "documentation" || candidate.EndLine-candidate.StartLine < 20 {
+		return candidate
+	}
+	lines := strings.Split(candidate.Content, "\n")
+	matches := make([]int, 0)
+	for index, line := range lines {
+		line = strings.ToLower(line)
+		for _, term := range terms {
+			for _, form := range literalForms(term) {
+				if strings.Contains(line, form) {
+					matches = append(matches, index)
+					goto matched
+				}
+			}
+		}
+	matched:
+	}
+	if len(matches) == 0 {
+		return candidate
+	}
+	bestStart, bestEnd := 0, 0
+	for start, end := 0, 0; start < len(matches); start++ {
+		if end < start {
+			end = start
+		}
+		for end+1 < len(matches) && matches[end+1]-matches[start] <= 16 {
+			end++
+		}
+		if end-start > bestEnd-bestStart {
+			bestStart, bestEnd = start, end
+		}
+	}
+	first, last := matches[bestStart], matches[bestEnd]
+	candidate.StartLine += uint32(first)
+	candidate.EndLine = candidate.StartLine + uint32(last-first)
+	candidate.Content = strings.Join(lines[first:last+1], "\n")
+	return candidate
 }
 
 func normalizedMaxTokens(value int) int {

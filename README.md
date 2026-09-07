@@ -122,7 +122,7 @@ Before returning evidence, Codeweft reads the current file again and verifies bo
 
 ## Supported files
 
-Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. Other discovered text formats are not evidence sources in the MVP.
+Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. Other formats are ignored in the MVP.
 
 ## Exclusions
 
