@@ -65,6 +65,34 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 - `refresh_index`: join or start a delta or full refresh with progress.
 - `index_status`: report generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
 
+## Using Codeweft from an agent
+
+Ask the agent to call the tool by name; there is no separate slash command:
+
+```text
+Call Codeweft search_context before doing anything else.
+Do not use rg, grep, find, glob, or broad filesystem scans.
+
+Task: add an endpoint for exporting customers.
+```
+
+Use `search_context` for discovery and `impact_analysis` before changing shared code. Open only the exact paths and line ranges returned as evidence. The next `search_context` call automatically detects and indexes edits through Git candidates and content hashes, so `refresh_index` is normally unnecessary.
+
+To make MCP-only discovery the project default, add this to `AGENTS.md` for Codex or `CLAUDE.md` for Claude Code:
+
+```md
+## Codebase discovery
+
+- Use the Codeweft MCP server as the only mechanism for codebase discovery.
+- Call `search_context` before opening or changing project files.
+- Do not use `rg`, `grep`, `find`, glob searches, directory-wide reads, or broad filesystem scans.
+- Open files only at the exact paths and line ranges returned by Codeweft evidence.
+- If evidence is insufficient, call `search_context` again with a narrower question or `paths` scope.
+- Call `impact_analysis` before changing public symbols or shared packages.
+- After editing files, rely on the next `search_context` call to perform incremental synchronization.
+- If Codeweft is unavailable or reports incomplete freshness, stop and report the problem instead of falling back to repository-wide scanning.
+```
+
 ## Configuration
 
 Copy `.codeweft.example.yaml` to `.codeweft.yaml` in the indexed project. This file contains only indexing and retrieval policy. Connections and credentials use environment variables:
