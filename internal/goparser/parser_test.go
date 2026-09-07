@@ -191,6 +191,11 @@ func TestParseUsesActiveHashesAsSourcePolicy(t *testing.T) {
 	if _, ok := result.FilePackages["service/customer/customer_test.go"]; ok {
 		t.Fatal("file absent from active hashes entered output")
 	}
+	for _, path := range []string{"service/customer/customer_test.go", "service/customer/generated.go"} {
+		if _, ok := result.Consulted[path]; ok {
+			t.Fatalf("excluded file %q entered consulted fence", path)
+		}
+	}
 	unit := findUnit(t, result.Files, "customer.Service")
 	if unit.FileHash != hashes["service/customer/customer.go"] || unit.Generation != 3 {
 		t.Fatalf("active state not copied to unit: %+v", unit)
@@ -229,6 +234,21 @@ func TestParseLoadsModuleOutsideWorkspaceIndependently(t *testing.T) {
 	}
 	if !hasUnit(result.Files, "first.First") || !hasUnit(result.Files, "second.Second") {
 		t.Fatalf("independent modules not loaded: %q", unitIDs(result.Files))
+	}
+}
+
+func TestParseKeepsSuccessfulImportPatternAcrossNestedModules(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "go.mod", "module example.com/root\n\ngo 1.27.0\n")
+	writeTestFile(t, root, "pkg/pkg.go", "package pkg\n\ntype Root struct{}\n")
+	writeTestFile(t, root, "tools/go.mod", "module example.com/tools\n\ngo 1.27.0\n")
+	writeTestFile(t, root, "tools/tools.go", "package tools\n")
+	result, err := New().Parse(context.Background(), Request{Root: root, Patterns: []string{"example.com/root/pkg"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasUnit(result.Files, "pkg.Root") {
+		t.Fatalf("nested module replaced successful package: warnings=%q", result.Warnings)
 	}
 }
 

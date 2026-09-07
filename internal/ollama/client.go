@@ -30,7 +30,7 @@ type Client struct {
 
 func New(cfg config.Ollama, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{Timeout: 10 * time.Minute}
 	}
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	baseURL = strings.TrimSuffix(baseURL, "/v1")

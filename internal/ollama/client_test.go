@@ -170,6 +170,12 @@ func TestRequestsRespectHTTPTimeout(t *testing.T) {
 	}
 }
 
+func TestDefaultHTTPTimeoutAllowsLocalGeneration(t *testing.T) {
+	if got := New(testConfig("http://localhost"), nil).http.Timeout; got != 10*time.Minute {
+		t.Fatalf("timeout = %s, want 10m", got)
+	}
+}
+
 func TestWaitingForSerializedRequestRespectsContext(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

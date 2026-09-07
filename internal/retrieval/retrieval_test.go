@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
@@ -27,6 +28,38 @@ func TestRetrieveUsesPathScopeAndFallsBackWhenVectorsFail(t *testing.T) {
 	}
 	if !reflect.DeepEqual(store.paths, []string{"src/api.ts"}) || !reflect.DeepEqual(fresh.paths, []string{"src/api.ts"}) {
 		t.Fatalf("scopes store=%v fresh=%v", store.paths, fresh.paths)
+	}
+}
+
+func TestRetrieveEmbedsQueryWhileFreshnessRuns(t *testing.T) {
+	fresh := &fakeFreshener{started: make(chan struct{}), release: make(chan struct{})}
+	released := false
+	defer func() {
+		if !released {
+			close(fresh.release)
+		}
+	}()
+	embed := &signalingEmbedder{started: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		_, err := New(Config{ProjectID: "p", Freshener: fresh, Store: &fakeSearchStore{}, Embedder: embed}).Retrieve(
+			context.Background(), core.SearchRequest{Question: "API"}, nil)
+		done <- err
+	}()
+	select {
+	case <-fresh.started:
+	case <-time.After(time.Second):
+		t.Fatal("freshness did not start")
+	}
+	select {
+	case <-embed.started:
+	case <-time.After(time.Second):
+		t.Fatal("embedding waited for freshness")
+	}
+	close(fresh.release)
+	released = true
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -115,10 +148,16 @@ type fakeFreshener struct {
 	paths      []string
 	graph      *graph.Graph
 	manifest   map[string]core.FileState
+	started    chan struct{}
+	release    chan struct{}
 }
 
 func (f *fakeFreshener) EnsureFresh(_ context.Context, paths []string, _ core.ProgressSink) (core.SyncResult, error) {
 	f.paths = append([]string(nil), paths...)
+	if f.started != nil {
+		close(f.started)
+		<-f.release
+	}
 	return core.SyncResult{Generation: f.generation}, nil
 }
 
@@ -152,6 +191,13 @@ func (s *fakeSearchStore) SearchDocsVector(_ context.Context, _ string, _ []floa
 type fakeEmbedder struct{}
 
 func (fakeEmbedder) Embed(context.Context, []string) ([][]float32, error) {
+	return [][]float32{{1}}, nil
+}
+
+type signalingEmbedder struct{ started chan struct{} }
+
+func (e *signalingEmbedder) Embed(context.Context, []string) ([][]float32, error) {
+	close(e.started)
 	return [][]float32{{1}}, nil
 }
 

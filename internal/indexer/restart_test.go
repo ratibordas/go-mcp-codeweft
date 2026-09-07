@@ -38,6 +38,15 @@ func TestMetadataFromActiveRebuildsGoReverseImportsByPackage(t *testing.T) {
 	}
 }
 
+func TestMetadataFromActiveLeavesMissingGoOwnershipUnknown(t *testing.T) {
+	metadata := metadataFromActive(map[string]core.FileState{
+		"cmd/server/main.go": {Path: "cmd/server/main.go", Extension: ".go"},
+	}, nil, nil)
+	if packagePath, exists := metadata.GoFilePackage["cmd/server/main.go"]; exists {
+		t.Fatalf("missing graph row became package path %q", packagePath)
+	}
+}
+
 func TestRunStatusRestoresSuccessfulTargetGeneration(t *testing.T) {
 	manifest := map[string]core.FileState{"a.go": {Path: "a.go", Generation: 3}}
 	ready := runStatus(RunSnapshot{State: "ready", StartGeneration: 3, TargetGeneration: 5}, manifest)

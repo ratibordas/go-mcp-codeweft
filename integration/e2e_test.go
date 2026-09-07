@@ -64,7 +64,7 @@ func TestChangedFileNeverReturnsOldEvidence(t *testing.T) {
 	if bytes.Contains(encoded, []byte("/v1/customers")) || !bytes.Contains(encoded, []byte("/v2/customers")) {
 		t.Fatalf("stale evidence: %s", encoded)
 	}
-	if len(result.Evidence) == 0 || result.Evidence[0].StartLine != 1 || result.Evidence[0].EndLine != 2 {
+	if len(result.Evidence) == 0 || result.Evidence[0].StartLine != 2 || result.Evidence[0].EndLine != 2 {
 		t.Fatalf("evidence = %+v", result.Evidence)
 	}
 }

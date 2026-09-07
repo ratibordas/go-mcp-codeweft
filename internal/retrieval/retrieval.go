@@ -58,6 +58,21 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	if err != nil {
 		return core.RetrievalResult{}, err
 	}
+	type embeddingResult struct {
+		vectors [][]float32
+		err     error
+	}
+	embedCtx, cancelEmbed := context.WithCancel(ctx)
+	defer cancelEmbed()
+	embedding := make(chan embeddingResult, 1)
+	go func() {
+		if s.cfg.Embedder == nil {
+			embedding <- embeddingResult{err: errors.New("embedder is not configured")}
+			return
+		}
+		vectors, embedErr := s.cfg.Embedder.Embed(embedCtx, []string{req.Question})
+		embedding <- embeddingResult{vectors: vectors, err: embedErr}
+	}()
 	syncResult, err := s.cfg.Freshener.EnsureFresh(ctx, paths, sink)
 	if err != nil {
 		return core.RetrievalResult{}, err
@@ -86,19 +101,16 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 		results <- searchResult{kind: "docs", candidates: items, err: searchErr}
 	}()
 	go func() {
-		if s.cfg.Embedder == nil {
-			results <- searchResult{kind: "vector", err: errors.New("embedder is not configured")}
-			return
-		}
-		vectors, embedErr := s.cfg.Embedder.Embed(ctx, []string{req.Question})
-		if embedErr != nil || len(vectors) != 1 {
+		embedded := <-embedding
+		if embedded.err != nil || len(embedded.vectors) != 1 {
+			embedErr := embedded.err
 			if embedErr == nil {
 				embedErr = errors.New("query embedding is missing")
 			}
 			results <- searchResult{kind: "vector", err: embedErr}
 			return
 		}
-		items, searchErr := s.cfg.Store.SearchDocsVector(ctx, s.cfg.ProjectID, vectors[0], searchPaths, 50)
+		items, searchErr := s.cfg.Store.SearchDocsVector(ctx, s.cfg.ProjectID, embedded.vectors[0], searchPaths, 50)
 		results <- searchResult{kind: "vector", candidates: items, err: searchErr}
 	}()
 

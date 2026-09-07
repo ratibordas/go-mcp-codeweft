@@ -105,7 +105,7 @@ func (p *Parser) Parse(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 	consulted := map[string]string{}
-	loaded, warnings, err := loadPackages(ctx, root, patterns, req.Sources, consulted)
+	loaded, warnings, err := loadPackages(ctx, root, patterns, req.Sources, hashes, consulted)
 	if err != nil {
 		return Result{}, err
 	}
@@ -890,7 +890,7 @@ func allowedFile(path string, hashes map[string]string) bool {
 	return hashes == nil || ok
 }
 
-func loadPackages(ctx context.Context, root string, patterns []string, sources map[string][]byte, consulted map[string]string) (packageLoad, []string, error) {
+func loadPackages(ctx context.Context, root string, patterns []string, sources map[string][]byte, hashes map[string]string, consulted map[string]string) (packageLoad, []string, error) {
 	moduleDirs, err := findModuleDirs(ctx, root)
 	if err != nil {
 		return packageLoad{}, nil, err
@@ -914,12 +914,12 @@ func loadPackages(ctx context.Context, root string, patterns []string, sources m
 			Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 				packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo |
 				packages.NeedImports | packages.NeedDeps | packages.NeedModule | packages.NeedForTest,
-			Tests: true,
+			Tests: includeTests(hashes),
 			Env:   packageEnvironment(os.Environ(), false),
 		}
 		var consultedMu sync.Mutex
 		cfg.ParseFile = func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
-			if relative, err := filepath.Rel(root, filename); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
+			if relative, err := filepath.Rel(root, filename); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) && allowedFile(filepath.ToSlash(relative), hashes) {
 				sum := sha256.Sum256(src)
 				consultedMu.Lock()
 				consulted[filepath.ToSlash(relative)] = fmt.Sprintf("%x", sum)
@@ -956,7 +956,10 @@ func loadPackages(ctx context.Context, root string, patterns []string, sources m
 			if strings.HasSuffix(pkg.PkgPath, ".test") {
 				continue
 			}
-			loaded[pkg.ID] = pkg
+			current := loaded[pkg.ID]
+			if current == nil || len(current.Syntax) == 0 && len(pkg.Syntax) != 0 {
+				loaded[pkg.ID] = pkg
+			}
 		}
 	}
 	result := make([]*packages.Package, 0, len(loaded))
@@ -977,6 +980,18 @@ func loadPackages(ctx context.Context, root string, patterns []string, sources m
 		return packageLoad{}, warnings, err
 	}
 	return packageLoad{selected: result, all: all}, warnings, nil
+}
+
+func includeTests(hashes map[string]string) bool {
+	if hashes == nil {
+		return true
+	}
+	for path := range hashes {
+		if strings.HasSuffix(path, "_test.go") {
+			return true
+		}
+	}
+	return false
 }
 
 func collectPackages(ctx context.Context, selected []*packages.Package) ([]*packages.Package, error) {

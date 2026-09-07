@@ -5,7 +5,10 @@ RUN go mod download
 COPY . .
 RUN go build -trimpath -ldflags="-s -w" -o /out/codeweft ./cmd/codeweft
 
-FROM gcr.io/distroless/base-debian12:nonroot
+FROM golang:1.27-bookworm
+ENV HOME=/tmp GOCACHE=/tmp/go-build GOMODCACHE=/tmp/go-mod
+RUN git config --system --add safe.directory /project
 COPY --from=build /out/codeweft /usr/local/bin/codeweft
+USER 65532:65532
 ENTRYPOINT ["codeweft"]
 CMD ["help"]

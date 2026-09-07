@@ -138,7 +138,7 @@ func (t *Tracker) finish(generation uint64, degraded bool, err error) {
 	} else {
 		t.status.ActiveGeneration = generation
 		t.status.LastSuccess = now
-		if degraded || len(t.status.Warnings) != 0 || len(t.status.Pending) != 0 || t.status.Progress.Failed != 0 {
+		if degraded || len(t.status.Pending) != 0 || t.status.Progress.Failed != 0 {
 			t.status.State = "degraded"
 		} else {
 			t.status.State = "ready"

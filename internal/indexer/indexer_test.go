@@ -185,6 +185,19 @@ func TestEmbeddingFailureActivatesDocumentsWithoutNewEmbeddings(t *testing.T) {
 	}
 }
 
+func TestPlannerWarningsDoNotDegradeSuccessfulRun(t *testing.T) {
+	deps := newDeps()
+	deps.planner.plan.Warnings = []string{"a.tmp: unsupported extension"}
+	idx := indexer.New(deps.config())
+	result, err := idx.Sync(context.Background(), indexer.Delta, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 1 || idx.Status().State != "ready" {
+		t.Fatalf("result=%+v status=%+v", result, idx.Status())
+	}
+}
+
 func TestFileChangedDuringParseIsNotActivated(t *testing.T) {
 	deps := newDeps(file("a.md", "first"))
 	deps.markChangedDuringParse("a.md", "second")

@@ -517,7 +517,7 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	outputs, parseWarnings, failed, parseMetadata, consulted := i.parse(ctx, inputs, manifest, generation)
 	result.Failed = failed
 	result.Warnings = append(result.Warnings, parseWarnings...)
-	if failed != 0 {
+	if failed != 0 || len(parseWarnings) != 0 {
 		degraded = true
 	}
 	tracker.counts(uint64(len(outputs)), uint64(len(plan.Deleted)), uint64(skipped), uint64(failed))
@@ -588,7 +588,7 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 
 	status := tracker.runStatusSnapshot()
 	finished := i.cfg.Now()
-	degraded = degraded || len(result.Warnings) != 0 || len(result.Pending) != 0 || result.Failed != 0
+	degraded = degraded || len(result.Pending) != 0 || result.Failed != 0
 	runState := "ready"
 	if degraded {
 		runState = "degraded"
@@ -1533,7 +1533,7 @@ func cloneDurations(values map[string]time.Duration) map[string]time.Duration {
 	return result
 }
 
-func metadataFromActive(manifest map[string]core.FileState, units []core.CodeUnit, edges []core.CodeEdge) graph.ChangeMetadata {
+func metadataFromActive(_ map[string]core.FileState, units []core.CodeUnit, edges []core.CodeEdge) graph.ChangeMetadata {
 	result := emptyMetadata()
 	byID := map[string]core.CodeUnit{}
 	packageByID := map[string]string{}
@@ -1571,12 +1571,6 @@ func metadataFromActive(manifest map[string]core.FileState, units []core.CodeUni
 		}
 		if scriptExtension(source.Extension) && scriptExtension(target.Extension) {
 			result.ScriptReverseImport[target.Path] = append(result.ScriptReverseImport[target.Path], source.Path)
-		}
-	}
-	for filePath, file := range manifest {
-		if file.Extension == ".go" && result.GoFilePackage[filePath] == "" {
-			// Missing graph rows are conservative: a direct-file delta remains safe.
-			result.GoFilePackage[filePath] = filePath
 		}
 	}
 	return mergeMetadata(emptyMetadata(), result)

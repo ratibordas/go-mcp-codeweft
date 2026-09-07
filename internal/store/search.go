@@ -141,12 +141,12 @@ func (s *Store) SearchDocsVector(ctx context.Context, projectID string, vector [
 	candidates := make([]core.Candidate, 0, boundedLimit(limit))
 	for rows.Next() {
 		candidate := core.Candidate{Type: "doc", Match: "vector", Weight: 1}
-		var distance float64
+		var distance float32
 		if err := rows.Scan(&candidate.ID, &candidate.Path, &candidate.Extension, &candidate.Heading,
 			&candidate.StartLine, &candidate.EndLine, &candidate.Content, &candidate.FileHash, &distance); err != nil {
 			return nil, fmt.Errorf("scan documentation vector search: %w", err)
 		}
-		candidate.Score = 1 - distance
+		candidate.Score = 1 - float64(distance)
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {

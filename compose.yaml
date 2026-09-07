@@ -2,6 +2,11 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.1.2041
     restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ${CODEWEFT_CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CODEWEFT_CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      CLICKHOUSE_DB: codeweft
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:8123:8123"
