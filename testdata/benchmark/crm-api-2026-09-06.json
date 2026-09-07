@@ -1,0 +1,35 @@
+{
+  "project": "/Users/ratiborshugaev/Desktop/GO/crm-api",
+  "files": 293,
+  "initial": {
+    "duration_ms": 67611.368625,
+    "changed": 293,
+    "deleted": 0,
+    "skipped": 206,
+    "failed": 1,
+    "files_per_second": 4.355800242510294,
+    "chunks_per_second": 0.23785939890841196
+  },
+  "one_file_delta": {
+    "duration_ms": 0,
+    "changed": 0,
+    "deleted": 0,
+    "skipped": 0,
+    "failed": 0,
+    "files_per_second": 0,
+    "chunks_per_second": 0
+  },
+  "affected_package_delta": {
+    "duration_ms": 0,
+    "changed": 0,
+    "deleted": 0,
+    "skipped": 0,
+    "failed": 0,
+    "files_per_second": 0,
+    "chunks_per_second": 0
+  },
+  "warm_retrieval_p95_ms": 476.367916,
+  "generation_ms": [67275.708417],
+  "stale_evidence": 0,
+  "budget_violations": 0
+}
