@@ -103,7 +103,7 @@ func TestRefreshForwardsProgress(t *testing.T) {
 
 func connectTestServer(t *testing.T, services *fakeServices, options *mcp.ClientOptions) (*mcp.ServerSession, *mcp.ClientSession) {
 	t.Helper()
-	server := New(Services{Retrieval: services, Index: services, Version: "test"})
+	server := New(Services{Commands: services, Version: "test"})
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(context.Background(), serverTransport, nil)
 	if err != nil {
@@ -133,7 +133,7 @@ func (f *fakeServices) Impact(_ context.Context, request core.ImpactRequest, _ c
 	return core.ImpactResult{}, nil
 }
 
-func (f *fakeServices) Sync(ctx context.Context, mode indexer.Mode, sink core.ProgressSink) (core.SyncResult, error) {
+func (f *fakeServices) Refresh(ctx context.Context, mode indexer.Mode, sink core.ProgressSink) (core.SyncResult, error) {
 	f.mode = mode
 	if sink != nil {
 		sink(ctx, core.Progress{Phase: "parse", Completed: 2, Total: 3})
@@ -141,6 +141,6 @@ func (f *fakeServices) Sync(ctx context.Context, mode indexer.Mode, sink core.Pr
 	return core.SyncResult{Generation: 5}, nil
 }
 
-func (*fakeServices) Status() core.IndexStatus {
-	return core.IndexStatus{State: "ready", ActiveGeneration: 5}
+func (*fakeServices) Status(context.Context, core.ProgressSink) (core.IndexStatus, error) {
+	return core.IndexStatus{State: "ready", ActiveGeneration: 5}, nil
 }

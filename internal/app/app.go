@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
@@ -23,6 +24,7 @@ type App struct {
 	Store       *store.Store
 	Index       *indexer.Indexer
 	Retrieval   *retrieval.Service
+	Agent       *agent.Service
 	InitialMode indexer.Mode
 
 	start  sync.Once
@@ -59,10 +61,14 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		return closeOnError(err)
 	}
 	retriever := retrieval.New(retrieval.Config{
-		ProjectID: projectID, Root: cfg.ProjectRoot, Freshener: idx, Store: database,
-		Embedder: models, Generator: models, GraphDepth: cfg.Retrieval.GraphDepth, MaxTokens: cfg.Retrieval.MaxTokens,
+		ProjectID: projectID, Freshener: idx, Store: database, Embedder: models,
+		GraphDepth: cfg.Retrieval.GraphDepth, MaxTokens: cfg.Retrieval.MaxTokens,
 	})
-	return &App{ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, InitialMode: initialMode(idx.Manifest())}, nil
+	modelAgent := agent.New(agent.Config{
+		ProjectID: projectID, Root: cfg.ProjectRoot, Chat: models, Index: idx, Store: database, Embedder: models,
+		MaxTokens: cfg.Retrieval.MaxTokens, ContextTokens: cfg.Ollama.ContextTokens,
+	})
+	return &App{ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, Agent: modelAgent, InitialMode: initialMode(idx.Manifest())}, nil
 }
 
 func (a *App) StartInitial(ctx context.Context) {

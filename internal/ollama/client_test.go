@@ -155,6 +155,36 @@ func TestGenerateSendsSchemaFormat(t *testing.T) {
 	}
 }
 
+func TestChatUsesNativeToolCalling(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			t.Fatalf("path = %q, want /api/chat", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]any{
+			"role": "assistant", "tool_calls": []any{map[string]any{"type": "function", "function": map[string]any{"name": "search_code", "arguments": map[string]any{"query": "Run"}}}},
+		}})
+	}))
+	defer srv.Close()
+
+	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "find Run"}},
+		Tools:    []Tool{{Type: "function", Function: Function{Name: "search_code", Parameters: json.RawMessage(`{"type":"object"}`)}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["model"] != "generation-model" || body["stream"] != false || body["think"] != false {
+		t.Fatalf("chat body = %#v", body)
+	}
+	if len(response.Message.ToolCalls) != 1 || response.Message.ToolCalls[0].Function.Name != "search_code" || string(response.Message.ToolCalls[0].Function.Arguments) != `{"query":"Run"}` {
+		t.Fatalf("response = %+v", response)
+	}
+}
+
 func TestRequestsRespectHTTPTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)

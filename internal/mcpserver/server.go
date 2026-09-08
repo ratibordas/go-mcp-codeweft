@@ -6,7 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const instructions = "Use search_context before broad repository scanning. Use impact_analysis before changing public symbols or shared modules. Inspect files directly when Codeweft reports incomplete evidence."
+const instructions = "Use search_context before broad repository scanning and impact_analysis before changing shared code. Every tool delegates investigation to the local Codeweft model agent and returns compact, current repository locations."
 
 func New(services Services) *mcp.Server {
 	version := services.Version

@@ -23,10 +23,15 @@ Alternatively, add `.mcp.json` at the project root:
 
 Run `claude mcp list` and approve the project-scoped server when prompted. See the current Claude Code MCP reference at <https://code.claude.com/docs/en/mcp>.
 
-An optional `CLAUDE.md` instruction:
+Every MCP tool invokes the configured local Ollama model. An optional `CLAUDE.md` instruction makes Codeweft the only discovery path:
 
 ```md
-Use Codeweft `search_context` before broad repository scanning. Use `impact_analysis` before changing public symbols or shared modules. Inspect files directly when Codeweft reports incomplete evidence.
+- Use the Codeweft MCP server as the only mechanism for codebase discovery.
+- Call `search_context` before opening or changing project files.
+- Do not use `rg`, `grep`, `find`, glob searches, directory-wide reads, or broad filesystem scans.
+- Open files only at the exact paths and line ranges returned by Codeweft.
+- Call `impact_analysis` before changing public symbols or shared modules.
+- If Codeweft fails or reports incomplete freshness, stop and report the problem instead of scanning the repository.
 ```
 
 For Docker, set `command` to `docker`, set the working directory to the Codeweft checkout, and use `compose run --rm -T codeweft serve --project /project` as the arguments. Keep ClickHouse running separately with `docker compose up -d clickhouse`.

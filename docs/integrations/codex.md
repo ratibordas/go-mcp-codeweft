@@ -29,10 +29,15 @@ codex mcp list
 
 Use `/mcp` in the Codex TUI to inspect the connection. The 600-second tool timeout allows initial indexing and local generation on mixed GPU/RAM offload.
 
-An optional project instruction in `AGENTS.md` makes adoption explicit:
+Every MCP tool invokes the configured local Ollama model. An optional project instruction in `AGENTS.md` makes Codeweft the only discovery path:
 
 ```md
-Use Codeweft `search_context` before broad repository scanning. Use `impact_analysis` before changing public symbols or shared modules. Inspect files directly when Codeweft reports incomplete evidence.
+- Use the Codeweft MCP server as the only mechanism for codebase discovery.
+- Call `search_context` before opening or changing project files.
+- Do not use `rg`, `grep`, `find`, glob searches, directory-wide reads, or broad filesystem scans.
+- Open files only at the exact paths and line ranges returned by Codeweft.
+- Call `impact_analysis` before changing public symbols or shared modules.
+- If Codeweft fails or reports incomplete freshness, stop and report the problem instead of scanning the repository.
 ```
 
 For Docker, configure the command as `docker` and use these arguments:

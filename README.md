@@ -1,6 +1,6 @@
 # Codeweft
 
-Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. It builds structural graphs for Go and JavaScript/TypeScript, embeds Markdown and Obsidian documentation, retrieves relevant evidence, and optionally asks a local Ollama model to produce a cited summary.
+Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. Every MCP command is handled by a local Ollama model. The model chooses bounded code search, documentation search, graph traversal, exact reads, and incremental indexing tools, then returns a validated result to Codex or Claude.
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ Then connect Codex or Claude Code to `codeweft serve --project /absolute/path/to
 
 ## Ollama models
 
-The default generation model is `qwen3.6:35b-a3b-q4_K_M`; the default 1,024-dimension embedding model is `qwen3-embedding:0.6b`. Embedding and generation requests are serialized so they do not compete for GPU and system memory. Generation and document vectors are optional: exact, full-text, and graph retrieval continue when either model is unavailable.
+The default generation model is `qwen3.6:35b-a3b-q4_K_M`; the default 1,024-dimension embedding model is `qwen3-embedding:0.6b`. Model calls use Ollama's native `/api/chat` tool calling with a 65,536-token context and an 8,192-token per-turn output limit. Calls are serialized with embedding requests so they do not compete for GPU and system memory. The generation model is required for MCP commands. Document-vector failure degrades only the model's `search_docs` capability to Markdown full-text search.
 
 ## Docker Compose
 
@@ -60,10 +60,12 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 
 ## MCP tools
 
-- `search_context`: synchronize changes and return a compact cited context pack. Code evidence contains only paths, symbols, relations, and line ranges; Markdown evidence also contains exact quotes.
-- `impact_analysis`: return only origin and affected code locations for deterministic upstream, downstream, or bidirectional traversal at depth 1 or 2.
-- `refresh_index`: join or start a delta or full refresh with progress.
-- `index_status`: report generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
+- `search_context`: ask the local model to investigate a question and return a compact cited context pack. Code evidence contains only paths, symbols, relations, and line ranges; Markdown evidence also contains exact quotes.
+- `impact_analysis`: ask the local model to investigate upstream, downstream, or bidirectional impact and return only concrete code locations.
+- `refresh_index`: ask the local model to control and verify a delta or full refresh.
+- `index_status`: ask the local model to inspect generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
+
+All commands use the same model-owned loop. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, `graph_neighbors`, and `read_locations` internally. Graph rows and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Codeweft accepts a final result only when every returned location was observed through those tools and still matches the active file hash. The server normalizes the summary to the exact number of validated locations, so model prose cannot disagree with the evidence list.
 
 ## Using Codeweft from an agent
 
@@ -115,8 +117,8 @@ Before returning evidence, Codeweft reads the current file again and verifies bo
 
 ## Degraded behavior
 
-- Missing generation model: ranked evidence without a synthesized summary.
-- Missing embeddings or vector search: code, SQL, and Markdown full-text search, exact matches, and graph traversal remain available.
+- Missing or unreachable generation model: the MCP command fails; there is no deterministic semantic fallback.
+- Missing embeddings or vector search: the local model can still use code, SQL, and Markdown full-text search, exact reads, and graph traversal.
 - Parser or mid-index file change: the affected path is reported as pending or contributes no stale structural rows.
 - Incomplete graph resolution: conservative results and warnings; direct file inspection remains the fallback.
 
@@ -139,7 +141,7 @@ codeweft benchmark \
   --suite testdata/eval/queries.json
 ```
 
-The runner performs one full index, at least 30 deterministic warm retrievals, and one optional generation sample per query. It never mutates the target project. Mutation latency belongs in a copied fixture or the integration suite.
+The runner performs one full index, at least 30 deterministic warm retrieval measurements, and one model-agent search per query. It never mutates the target project. Mutation latency belongs in a copied fixture or the integration suite.
 
 ## Security
 

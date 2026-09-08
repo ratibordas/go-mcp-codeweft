@@ -68,15 +68,17 @@ type Candidate struct {
 }
 
 type SearchRequest struct {
-	Question  string
-	Paths     []string
-	MaxTokens int
+	Question  string   `json:"question"`
+	Paths     []string `json:"paths,omitempty"`
+	MaxTokens int      `json:"max_tokens,omitempty"`
 }
 
 type ImpactRequest struct {
-	Symbol, Path, Direction string
-	Depth                   int
-	MaxTokens               int
+	Symbol    string `json:"symbol,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Direction string `json:"direction"`
+	Depth     int    `json:"depth"`
+	MaxTokens int    `json:"max_tokens,omitempty"`
 }
 
 type GenerateRequest struct {

@@ -55,12 +55,16 @@ type IndexService interface {
 
 type RetrievalService interface {
 	Retrieve(context.Context, core.SearchRequest, core.ProgressSink) (core.RetrievalResult, error)
+}
+
+type CommandService interface {
 	SearchContext(context.Context, core.SearchRequest, core.ProgressSink) (core.ContextResult, error)
 }
 
 type Services struct {
 	Index     IndexService
 	Retrieval RetrievalService
+	Commands  CommandService
 }
 
 func LoadSuite(path string) (Suite, error) {
@@ -93,7 +97,7 @@ func Run(ctx context.Context, project string, suite Suite, dependencies ...Servi
 	if len(suite) == 0 {
 		return Report{}, errors.New("benchmark suite is empty")
 	}
-	if len(dependencies) == 0 || dependencies[0].Index == nil || dependencies[0].Retrieval == nil {
+	if len(dependencies) == 0 || dependencies[0].Index == nil || dependencies[0].Retrieval == nil || dependencies[0].Commands == nil {
 		return Report{}, errors.New("benchmark services are required")
 	}
 	services := dependencies[0]
@@ -125,7 +129,7 @@ func Run(ctx context.Context, project string, suite Suite, dependencies ...Servi
 	}
 	report.WarmRetrievalP95MS = milliseconds(percentile95(durations))
 	for _, query := range suite {
-		result, err := services.Retrieval.SearchContext(ctx, core.SearchRequest{Question: query.Question, MaxTokens: query.MaxTokens}, nil)
+		result, err := services.Commands.SearchContext(ctx, core.SearchRequest{Question: query.Question, MaxTokens: query.MaxTokens}, nil)
 		if err != nil {
 			return Report{}, err
 		}

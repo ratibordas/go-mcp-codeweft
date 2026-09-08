@@ -19,7 +19,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ProjectRoot != wantRoot || cfg.Retrieval.MaxTokens != 3500 || cfg.Retrieval.GraphDepth != 2 {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
-	if cfg.Ollama.GenerationModel != "qwen3.6:35b-a3b-q4_K_M" || cfg.Ollama.ContextTokens != 65536 {
+	if cfg.Ollama.GenerationModel != "qwen3.6:35b-a3b-q4_K_M" || cfg.Ollama.ContextTokens != 65536 || cfg.Ollama.MaxOutputTokens != 8192 {
 		t.Fatalf("unexpected generation defaults: %+v", cfg.Ollama)
 	}
 	if cfg.Ollama.EmbeddingModel != "qwen3-embedding:0.6b" || cfg.Ollama.EmbeddingDimensions != 1024 {

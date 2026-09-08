@@ -1,6 +1,6 @@
 # Codeweft MVP Design
 
-- Status: Draft for final review
+- Status: Superseded for MCP execution by [Model-First MCP Design](2026-09-08-model-first-mcp-design.md)
 - Date: 2026-09-01
 - Repository: `https://github.com/ratibordas/go-mcp-codeweft`
 - Go module: `github.com/ratibordas/go-mcp-codeweft`

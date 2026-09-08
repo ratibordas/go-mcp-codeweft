@@ -26,15 +26,14 @@ type ClickHouse struct {
 }
 
 type Ollama struct {
-	BaseURL              string `yaml:"base_url"`
-	BearerToken          string `yaml:"bearer_token"`
-	GenerationModel      string `yaml:"generation_model"`
-	EmbeddingModel       string `yaml:"embedding_model"`
-	ContextTokens        int    `yaml:"context_tokens"`
-	SynthesisInputTokens int    `yaml:"synthesis_input_tokens"`
-	MaxOutputTokens      int    `yaml:"max_output_tokens"`
-	EmbeddingDimensions  int    `yaml:"embedding_dimensions"`
-	EmbeddingBatch       int    `yaml:"embedding_batch"`
+	BaseURL             string `yaml:"base_url"`
+	BearerToken         string `yaml:"bearer_token"`
+	GenerationModel     string `yaml:"generation_model"`
+	EmbeddingModel      string `yaml:"embedding_model"`
+	ContextTokens       int    `yaml:"context_tokens"`
+	MaxOutputTokens     int    `yaml:"max_output_tokens"`
+	EmbeddingDimensions int    `yaml:"embedding_dimensions"`
+	EmbeddingBatch      int    `yaml:"embedding_batch"`
 }
 
 type Index struct {
@@ -117,7 +116,7 @@ func defaults(root string) Config {
 		ClickHouse:  ClickHouse{DSN: "clickhouse://localhost:9000/codeweft", User: "default"},
 		Ollama: Ollama{
 			BaseURL: "http://localhost:11434", GenerationModel: "qwen3.6:35b-a3b-q4_K_M", EmbeddingModel: "qwen3-embedding:0.6b",
-			ContextTokens: 65536, SynthesisInputTokens: 12000, MaxOutputTokens: 900, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
+			ContextTokens: 65536, MaxOutputTokens: 8192, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
 		},
 		Index:     Index{MaxFileBytes: 2097152, IncludeTests: true},
 		Retrieval: Retrieval{MaxTokens: 3500, GraphDepth: 2},

@@ -37,7 +37,7 @@ func TestChangedFileNeverReturnsOldEvidence(t *testing.T) {
 		ClickHouse:  config.ClickHouse{DSN: dsn},
 		Ollama: config.Ollama{
 			BaseURL: model.URL, GenerationModel: "generation", EmbeddingModel: "embedding",
-			ContextTokens: 65536, SynthesisInputTokens: 12000, MaxOutputTokens: 900, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
+			ContextTokens: 65536, MaxOutputTokens: 8192, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
 		},
 		Index: config.Index{MaxFileBytes: 2 << 20}, Retrieval: config.Retrieval{MaxTokens: 3500, GraphDepth: 2},
 	}
@@ -53,7 +53,7 @@ func TestChangedFileNeverReturnsOldEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, root, "docs/api.md", "# API\nUse POST /v2/customers.\n")
-	result, err := application.Retrieval.SearchContext(context.Background(), core.SearchRequest{Question: "customer endpoint"}, nil)
+	result, err := application.Agent.SearchContext(context.Background(), core.SearchRequest{Question: "customer endpoint"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestChangedFileNeverReturnsOldEvidence(t *testing.T) {
 	if bytes.Contains(encoded, []byte("/v1/customers")) || !bytes.Contains(encoded, []byte("/v2/customers")) {
 		t.Fatalf("stale evidence: %s", encoded)
 	}
-	if len(result.Evidence) == 0 || result.Evidence[0].StartLine != 2 || result.Evidence[0].EndLine != 2 {
+	if len(result.Evidence) == 0 || result.Evidence[0].Path != "docs/api.md" || result.Evidence[0].Quote != "Use POST /v2/customers." {
 		t.Fatalf("evidence = %+v", result.Evidence)
 	}
 }
@@ -72,6 +72,7 @@ func TestChangedFileNeverReturnsOldEvidence(t *testing.T) {
 func fakeOllama(t *testing.T) *httptest.Server {
 	t.Helper()
 	vector := make([]float32, 1024)
+	chatCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
@@ -88,8 +89,44 @@ func fakeOllama(t *testing.T) *httptest.Server {
 				embeddings[index] = vector
 			}
 			_ = json.NewEncoder(writer).Encode(map[string]any{"embeddings": embeddings})
-		case "/api/generate":
-			_ = json.NewEncoder(writer).Encode(map[string]string{"response": "not json"})
+		case "/api/chat":
+			var body struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			chatCalls++
+			if chatCalls == 1 {
+				toolCall := map[string]any{"type": "function", "function": map[string]any{"name": "search_docs", "arguments": map[string]any{"query": "customer endpoint"}}}
+				_ = json.NewEncoder(writer).Encode(map[string]any{"message": map[string]any{"role": "assistant", "tool_calls": []any{toolCall}}})
+				return
+			}
+			var observation struct {
+				Results []core.Candidate `json:"results"`
+			}
+			for index := len(body.Messages) - 1; index >= 0; index-- {
+				var candidate struct {
+					Results []core.Candidate `json:"results"`
+				}
+				if json.Unmarshal([]byte(body.Messages[index].Content), &candidate) == nil && len(candidate.Results) > 0 {
+					observation = candidate
+					break
+				}
+			}
+			if len(observation.Results) == 0 {
+				t.Errorf("missing search observation: %+v", body.Messages)
+				return
+			}
+			candidate := observation.Results[0]
+			arguments := map[string]any{
+				"evidence": []any{map[string]any{"path": candidate.Path, "start_line": candidate.StartLine, "end_line": candidate.EndLine, "quote": "Use POST /v2/customers."}},
+			}
+			toolCall := map[string]any{"type": "function", "function": map[string]any{"name": "submit_result", "arguments": arguments}}
+			_ = json.NewEncoder(writer).Encode(map[string]any{"message": map[string]any{"role": "assistant", "tool_calls": []any{toolCall}}})
 		default:
 			http.NotFound(writer, request)
 		}

@@ -29,11 +29,9 @@ type SearchStore interface {
 
 type Config struct {
 	ProjectID  string
-	Root       string
 	Freshener  Freshener
 	Store      SearchStore
 	Embedder   core.Embedder
-	Generator  core.Generator
 	GraphDepth int
 	MaxTokens  int
 }
@@ -334,7 +332,10 @@ func expandCandidateGraph(g *graph.Graph, seeds []core.Candidate, paths []string
 	if g == nil {
 		return nil
 	}
-	allowed := stringSet(paths)
+	allowed := make(map[string]bool, len(paths))
+	for _, value := range paths {
+		allowed[value] = true
+	}
 	result := []core.Candidate{}
 	seen := map[string]bool{}
 	seeded := 0

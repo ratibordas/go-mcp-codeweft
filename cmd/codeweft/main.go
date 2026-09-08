@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 	switch command {
 	case "serve":
 		application.StartInitial(ctx)
-		return mcpserver.Run(ctx, mcpserver.Services{Retrieval: application.Retrieval, Index: application.Index, Version: version})
+		return mcpserver.Run(ctx, mcpserver.Services{Commands: application.Agent, Version: version})
 	case "index":
 		mode := indexer.Delta
 		if *full {
@@ -94,7 +94,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return printJSON(os.Stdout, result)
 	case "search":
-		result, err := application.Retrieval.SearchContext(ctx, core.SearchRequest{Question: *question, MaxTokens: *maxTokens}, cliProgress)
+		result, err := application.Agent.SearchContext(ctx, core.SearchRequest{Question: *question, MaxTokens: *maxTokens}, cliProgress)
 		if err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ func run(ctx context.Context, args []string) error {
 	case "status":
 		return printJSON(os.Stdout, application.Index.Status())
 	case "benchmark":
-		report, err := benchmark.Run(ctx, cfg.ProjectRoot, benchmarkSuite, benchmark.Services{Index: application.Index, Retrieval: application.Retrieval})
+		report, err := benchmark.Run(ctx, cfg.ProjectRoot, benchmarkSuite, benchmark.Services{Index: application.Index, Retrieval: application.Retrieval, Commands: application.Agent})
 		if err != nil {
 			return err
 		}

@@ -10,20 +10,16 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
 
-type RetrievalService interface {
+type CommandService interface {
 	SearchContext(context.Context, core.SearchRequest, core.ProgressSink) (core.ContextResult, error)
 	Impact(context.Context, core.ImpactRequest, core.ProgressSink) (core.ImpactResult, error)
-}
-
-type IndexService interface {
-	Sync(context.Context, indexer.Mode, core.ProgressSink) (core.SyncResult, error)
-	Status() core.IndexStatus
+	Refresh(context.Context, indexer.Mode, core.ProgressSink) (core.SyncResult, error)
+	Status(context.Context, core.ProgressSink) (core.IndexStatus, error)
 }
 
 type Services struct {
-	Retrieval RetrievalService
-	Index     IndexService
-	Version   string
+	Commands CommandService
+	Version  string
 }
 
 type searchInput struct {
@@ -47,18 +43,18 @@ type refreshInput struct {
 type statusInput struct{}
 
 func registerTools(server *mcp.Server, services Services) {
-	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Return current compact project context with exact cited evidence."},
+	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Ask the local repository agent for compact current context with exact cited locations."},
 		func(ctx context.Context, request *mcp.CallToolRequest, input searchInput) (*mcp.CallToolResult, core.ContextResult, error) {
-			if services.Retrieval == nil {
-				return nil, core.ContextResult{}, errors.New("retrieval service is unavailable")
+			if services.Commands == nil {
+				return nil, core.ContextResult{}, errors.New("model command service is unavailable")
 			}
-			output, err := services.Retrieval.SearchContext(ctx, core.SearchRequest{Question: input.Question, Paths: input.Paths, MaxTokens: input.MaxTokens}, progressSink(request))
+			output, err := services.Commands.SearchContext(ctx, core.SearchRequest{Question: input.Question, Paths: input.Paths, MaxTokens: input.MaxTokens}, progressSink(request))
 			return nil, output, err
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Return deterministic upstream or downstream code impact."},
+	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Ask the local repository agent to investigate upstream or downstream code impact."},
 		func(ctx context.Context, request *mcp.CallToolRequest, input impactInput) (*mcp.CallToolResult, core.ImpactResult, error) {
-			if services.Retrieval == nil {
-				return nil, core.ImpactResult{}, errors.New("retrieval service is unavailable")
+			if services.Commands == nil {
+				return nil, core.ImpactResult{}, errors.New("model command service is unavailable")
 			}
 			if (input.Symbol == "") == (input.Path == "") {
 				return nil, core.ImpactResult{}, errors.New("exactly one of symbol and path is required")
@@ -69,27 +65,28 @@ func registerTools(server *mcp.Server, services Services) {
 			if input.Depth < 1 || input.Depth > 2 {
 				return nil, core.ImpactResult{}, errors.New("graph depth must be 1 or 2")
 			}
-			output, err := services.Retrieval.Impact(ctx, core.ImpactRequest{Symbol: input.Symbol, Path: input.Path, Direction: input.Direction, Depth: input.Depth, MaxTokens: input.MaxTokens}, progressSink(request))
+			output, err := services.Commands.Impact(ctx, core.ImpactRequest{Symbol: input.Symbol, Path: input.Path, Direction: input.Direction, Depth: input.Depth, MaxTokens: input.MaxTokens}, progressSink(request))
 			return nil, output, err
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "refresh_index", Description: "Refresh the project index in delta or full mode."},
+	mcp.AddTool(server, &mcp.Tool{Name: "refresh_index", Description: "Ask the local repository agent to control and verify an index refresh."},
 		func(ctx context.Context, request *mcp.CallToolRequest, input refreshInput) (*mcp.CallToolResult, core.SyncResult, error) {
-			if services.Index == nil {
-				return nil, core.SyncResult{}, errors.New("index service is unavailable")
+			if services.Commands == nil {
+				return nil, core.SyncResult{}, errors.New("model command service is unavailable")
 			}
 			mode := indexer.Mode(input.Mode)
 			if mode != indexer.Delta && mode != indexer.Full {
 				return nil, core.SyncResult{}, fmt.Errorf("unknown index mode %q", input.Mode)
 			}
-			output, err := services.Index.Sync(ctx, mode, progressSink(request))
+			output, err := services.Commands.Refresh(ctx, mode, progressSink(request))
 			return nil, output, err
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "index_status", Description: "Return index state, progress, throughput, and ETA."},
-		func(_ context.Context, _ *mcp.CallToolRequest, _ statusInput) (*mcp.CallToolResult, core.IndexStatus, error) {
-			if services.Index == nil {
-				return nil, core.IndexStatus{}, errors.New("index service is unavailable")
+	mcp.AddTool(server, &mcp.Tool{Name: "index_status", Description: "Ask the local repository agent to inspect index state, progress, throughput, and ETA."},
+		func(ctx context.Context, request *mcp.CallToolRequest, _ statusInput) (*mcp.CallToolResult, core.IndexStatus, error) {
+			if services.Commands == nil {
+				return nil, core.IndexStatus{}, errors.New("model command service is unavailable")
 			}
-			return nil, services.Index.Status(), nil
+			output, err := services.Commands.Status(ctx, progressSink(request))
+			return nil, output, err
 		})
 }
 

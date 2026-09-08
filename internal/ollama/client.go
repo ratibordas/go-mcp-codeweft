@@ -28,6 +28,48 @@ type Client struct {
 	cfg     config.Ollama
 }
 
+type Message struct {
+	Role      string     `json:"role"`
+	Content   string     `json:"content,omitempty"`
+	ToolName  string     `json:"tool_name,omitempty"`
+	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
+}
+
+type ToolCall struct {
+	Type     string       `json:"type,omitempty"`
+	Function FunctionCall `json:"function"`
+}
+
+type FunctionCall struct {
+	Index     int             `json:"index,omitempty"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+type Tool struct {
+	Type     string   `json:"type"`
+	Function Function `json:"function"`
+}
+
+type Function struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+type ChatRequest struct {
+	Messages []Message
+	Tools    []Tool
+}
+
+type ChatResponse struct {
+	Message         Message `json:"message"`
+	DoneReason      string  `json:"done_reason"`
+	TotalDuration   int64   `json:"total_duration"`
+	PromptEvalCount int     `json:"prompt_eval_count"`
+	EvalCount       int     `json:"eval_count"`
+}
+
 func New(cfg config.Ollama, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Minute}
@@ -92,6 +134,24 @@ func (c *Client) Generate(ctx context.Context, req core.GenerateRequest) (string
 		return "", err
 	}
 	return response.Response, nil
+}
+
+func (c *Client) Chat(ctx context.Context, request ChatRequest) (ChatResponse, error) {
+	body := struct {
+		Model    string          `json:"model"`
+		Messages []Message       `json:"messages"`
+		Tools    []Tool          `json:"tools,omitempty"`
+		Stream   bool            `json:"stream"`
+		Think    bool            `json:"think"`
+		Options  generateOptions `json:"options"`
+	}{
+		Model: c.cfg.GenerationModel, Messages: request.Messages, Tools: request.Tools,
+		Stream: false, Think: false,
+		Options: generateOptions{Context: c.cfg.ContextTokens, Predict: c.cfg.MaxOutputTokens},
+	}
+	var response ChatResponse
+	err := c.call(ctx, http.MethodPost, "/api/chat", body, &response)
+	return response, err
 }
 
 type generateOptions struct {

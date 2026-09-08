@@ -27,7 +27,7 @@ func TestRunCountsEvidenceThatDoesNotMatchCurrentFile(t *testing.T) {
 		Evidence: []core.Evidence{{Type: "documentation", Path: "api.md", StartLine: 1, EndLine: 1, Quote: "old"}},
 		Budget:   core.Budget{Requested: 3500, Used: 100},
 	}}
-	report, err := Run(context.Background(), root, Suite{{Question: "Where?"}}, Services{Index: services, Retrieval: services})
+	report, err := Run(context.Background(), root, Suite{{Question: "Where?"}}, Services{Index: services, Retrieval: services, Commands: services})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestRunCountsEvidenceThatDoesNotMatchCurrentFile(t *testing.T) {
 
 func TestRunMeasuresFullIndexThirtyWarmRetrievalsAndGeneration(t *testing.T) {
 	services := &fakeServices{}
-	report, err := Run(context.Background(), "/project", Suite{{Question: "Where?", MaxTokens: 3500}}, Services{Index: services, Retrieval: services})
+	report, err := Run(context.Background(), "/project", Suite{{Question: "Where?", MaxTokens: 3500}}, Services{Index: services, Retrieval: services, Commands: services})
 	if err != nil {
 		t.Fatal(err)
 	}

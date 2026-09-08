@@ -390,6 +390,8 @@ func normalizedMaxTokens(value int) int {
 	return min(max(value, 256), 12000)
 }
 
+func estimatedTokens(value string) int { return (utf8.RuneCountInString(value) + 3) / 4 }
+
 func candidateKey(candidate core.Candidate) string {
 	if candidate.ID != "" {
 		return candidate.ID
