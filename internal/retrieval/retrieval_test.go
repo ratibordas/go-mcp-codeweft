@@ -2,9 +2,11 @@ package retrieval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +86,18 @@ func TestRetrieveExpandsPathPrefixesFromActiveManifest(t *testing.T) {
 	}
 }
 
+func TestRetrieveSendsOnlyMeaningfulTermsToFullTextSearch(t *testing.T) {
+	store := &fakeSearchStore{}
+	_, err := New(Config{ProjectID: "p", Freshener: &fakeFreshener{}, Store: store, Embedder: fakeEmbedder{}}).Retrieve(
+		context.Background(), core.SearchRequest{Question: "Find the complete webhook implementation in dto/webhook.go and Return relevant locations"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.query != "webhook" {
+		t.Fatalf("store query = %q", store.query)
+	}
+}
+
 func TestRetrieveAddsGraphNeighborsAtDepthTwo(t *testing.T) {
 	units := []core.CodeUnit{
 		{ID: "A", Name: "Handle", QualifiedName: "api.Handle", Path: "api.go", Source: "func Handle()", Weight: 1},
@@ -100,6 +114,25 @@ func TestRetrieveAddsGraphNeighborsAtDepthTwo(t *testing.T) {
 	}
 	if match(result.Candidates, "B") != "graph_distance_1" || match(result.Candidates, "C") != "graph_distance_2" {
 		t.Fatalf("graph candidates = %+v", result.Candidates)
+	}
+}
+
+func TestRetrieveSkipsGraphPackageAndFileLocations(t *testing.T) {
+	units := []core.CodeUnit{
+		{ID: "A", Name: "HandleWebhook", QualifiedName: "api.HandleWebhook", Kind: "function", Path: "api.go", Source: "func HandleWebhook()", Weight: 1},
+		{ID: "P", Name: "rabbitmq", QualifiedName: "internal/rabbitmq", Kind: "package", Path: "internal/rabbitmq", Weight: 1},
+		{ID: "F", Name: "client.go", QualifiedName: "internal/rabbitmq/client.go", Kind: "file", Path: "internal/rabbitmq/client.go", Source: "package rabbitmq", Weight: 1},
+	}
+	edges := []core.CodeEdge{{SourceID: "A", TargetID: "P", Relation: "imports"}, {SourceID: "A", TargetID: "F", Relation: "contains"}}
+	fresh := &fakeFreshener{graph: graph.New(units, edges)}
+	store := &fakeSearchStore{code: []core.Candidate{{ID: "A", Type: "function", Path: "api.go", Symbol: "api.HandleWebhook", Content: "func HandleWebhook()", Weight: 1}}}
+	result, err := New(Config{ProjectID: "p", Freshener: fresh, Store: store, Embedder: fakeEmbedder{}}).Retrieve(
+		context.Background(), core.SearchRequest{Question: "webhook"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Candidates) != 1 || result.Candidates[0].ID != "A" {
+		t.Fatalf("candidates = %+v", result.Candidates)
 	}
 }
 
@@ -157,6 +190,21 @@ func TestRetrieveRouteIntentDropsCandidatesWithoutSubjectLiteral(t *testing.T) {
 	}
 }
 
+func TestRetrieveRouteIntentTreatsSQLAndRabbitMQAsQualifiers(t *testing.T) {
+	store := &fakeSearchStore{docs: []core.Candidate{
+		{ID: "webhook", Type: "doc", Extension: ".sql", Path: "db/075_webhook.up.sql", Content: "CREATE TABLE webhook_deliveries", Weight: 1},
+		{ID: "generic", Type: "doc", Extension: ".sql", Path: "db/074_customer.up.sql", Content: "CREATE TABLE customers", Weight: 1},
+	}}
+	result, err := New(Config{ProjectID: "p", Freshener: &fakeFreshener{}, Store: store, Embedder: fakeEmbedder{}}).Retrieve(
+		context.Background(), core.SearchRequest{Question: "webhook HTTP routes RabbitMQ consumer SQL migrations"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Candidates) != 1 || result.Candidates[0].ID != "webhook" {
+		t.Fatalf("candidates = %+v", result.Candidates)
+	}
+}
+
 func TestRetrieveRouteIntentDropsCommentOnlySubjectMatches(t *testing.T) {
 	store := &fakeSearchStore{code: []core.Candidate{
 		{ID: "route", Path: "internal/application/controllers/base.go", Symbol: "controllers.Api.init", Content: `webhooks := group.Group("/webhooks")`, Weight: 1},
@@ -198,8 +246,56 @@ func TestImpactIsFreshAndGraphOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Generation != 9 || result.Origin.ID != "A" || len(result.Matches) != 1 || embed.calls != 0 {
+	if result.Generation != 9 || result.Origin.Path != "api.go" || result.Origin.Symbol != "Handle" || len(result.Matches) != 1 || embed.calls != 0 {
 		t.Fatalf("impact = %+v, embed calls = %d", result, embed.calls)
+	}
+}
+
+func TestImpactSerializesOnlyLocations(t *testing.T) {
+	units := []core.CodeUnit{
+		{ID: "A", Name: "Handle", QualifiedName: "api.Handle", Kind: "function", Path: "api.go", Source: "func Handle() {}", StartLine: 2, EndLine: 2},
+		{ID: "B", Name: "Serve", QualifiedName: "server.Serve", Kind: "function", Path: "server.go", Source: "func Serve() {}", StartLine: 4, EndLine: 4},
+		{ID: "F", Name: "api.go", QualifiedName: "api.go", Kind: "file", Path: "api.go", Source: "package api", StartLine: 1, EndLine: 20},
+	}
+	fresh := &fakeFreshener{graph: graph.New(units, []core.CodeEdge{
+		{SourceID: "A", TargetID: "B", Relation: "calls"},
+		{SourceID: "F", TargetID: "A", Relation: "contains"},
+	})}
+	result, err := New(Config{ProjectID: "p", Freshener: fresh, Store: &fakeSearchStore{}}).Impact(
+		context.Background(), core.ImpactRequest{Symbol: "api.Handle", Direction: graph.Both, Depth: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matches) != 1 || result.Matches[0].Symbol != "server.Serve" {
+		t.Fatalf("impact contains structural nodes: %+v", result.Matches)
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{`"content"`, `"id"`, `"type"`, `"file_hash"`, `"score"`, `"weight"`} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("impact contains %s: %s", forbidden, encoded)
+		}
+	}
+}
+
+func TestImpactHonorsOutputBudget(t *testing.T) {
+	units := []core.CodeUnit{{ID: "origin", Name: "Handle", QualifiedName: "api.Handle", Path: "api.go", StartLine: 2, EndLine: 2}}
+	edges := []core.CodeEdge{}
+	for index := range 100 {
+		id := fmt.Sprintf("target-%03d", index)
+		units = append(units, core.CodeUnit{ID: id, Name: "Consumer", QualifiedName: "consumer.Consumer", Path: fmt.Sprintf("internal/application/consumer/%03d.go", index), StartLine: 10, EndLine: 20})
+		edges = append(edges, core.CodeEdge{SourceID: "origin", TargetID: id, Relation: "calls"})
+	}
+	fresh := &fakeFreshener{graph: graph.New(units, edges)}
+	result, err := New(Config{ProjectID: "p", Freshener: fresh, Store: &fakeSearchStore{}, MaxTokens: 3500}).Impact(
+		context.Background(), core.ImpactRequest{Symbol: "api.Handle", Direction: graph.Downstream, Depth: 1, MaxTokens: 256}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Budget.Truncated || result.Budget.Requested != 256 || result.Budget.Used > 256 || len(result.Matches) >= 100 {
+		t.Fatalf("impact = %+v", result)
 	}
 }
 
@@ -264,10 +360,12 @@ type fakeSearchStore struct {
 	code, docs, vectors []core.Candidate
 	vectorErr           error
 	paths               []string
+	query               string
 }
 
-func (s *fakeSearchStore) SearchCode(_ context.Context, _ string, _ string, paths []string, _ int) ([]core.Candidate, error) {
+func (s *fakeSearchStore) SearchCode(_ context.Context, _ string, query, _ string, paths []string, _ int) ([]core.Candidate, error) {
 	s.paths = append([]string(nil), paths...)
+	s.query = query
 	return append([]core.Candidate(nil), s.code...), nil
 }
 

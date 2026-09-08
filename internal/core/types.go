@@ -50,8 +50,8 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
-	ID        string  `json:"id"`
-	Type      string  `json:"type"`
+	ID        string  `json:"id,omitempty"`
+	Type      string  `json:"type,omitempty"`
 	Match     string  `json:"match,omitempty"`
 	Language  string  `json:"language,omitempty"`
 	Extension string  `json:"extension,omitempty"`
@@ -62,8 +62,8 @@ type Candidate struct {
 	FileHash  string  `json:"file_hash,omitempty"`
 	StartLine uint32  `json:"start_line"`
 	EndLine   uint32  `json:"end_line"`
-	Score     float64 `json:"score"`
-	Weight    float64 `json:"weight"`
+	Score     float64 `json:"score,omitempty"`
+	Weight    float64 `json:"weight,omitempty"`
 	Content   string  `json:"content,omitempty"`
 }
 
@@ -76,6 +76,7 @@ type SearchRequest struct {
 type ImpactRequest struct {
 	Symbol, Path, Direction string
 	Depth                   int
+	MaxTokens               int
 }
 
 type GenerateRequest struct {
@@ -150,7 +151,6 @@ type Evidence struct {
 	Heading   string `json:"heading,omitempty"`
 	StartLine uint32 `json:"start_line"`
 	EndLine   uint32 `json:"end_line"`
-	Snippet   string `json:"snippet,omitempty"`
 	Quote     string `json:"quote,omitempty"`
 }
 
@@ -188,4 +188,5 @@ type ImpactResult struct {
 	Warnings   []string    `json:"warnings"`
 	Generation uint64      `json:"generation"`
 	Timing     Timing      `json:"timing"`
+	Budget     Budget      `json:"budget"`
 }

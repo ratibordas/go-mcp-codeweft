@@ -33,6 +33,7 @@ var extensions = map[string][2]string{
 	".ts":  {"code", "typescript"},
 	".tsx": {"code", "typescript"},
 	".md":  {"document", "markdown"},
+	".sql": {"document", "sql"},
 }
 
 func Discover(ctx context.Context, root string) ([]File, error) {

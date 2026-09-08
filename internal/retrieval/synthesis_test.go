@@ -25,7 +25,7 @@ func TestSynthesisUsesOnlyValidCitationsAndFilesystemEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Summary != "Use [C1], ignore ." || len(result.Evidence) != 1 || result.Evidence[0].Snippet != "func Handle() {}" {
+	if result.Summary != "Use [C1], ignore .\nLocations: api.go:2 (Handle) [C1]." || len(result.Evidence) != 1 {
 		t.Fatalf("result = %+v", result)
 	}
 }
@@ -93,7 +93,7 @@ func TestSynthesisWithoutValidCitationsReportsInsufficientEvidence(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Summary != "Local synthesis returned no valid citations. Relevant ranked evidence follows." || !containsText(result.Warnings, "no valid citations") {
+	if result.Summary != "Local synthesis returned no valid citations. Relevant ranked evidence follows.\nLocations: api.go:1 (Unrelated) [C1]." || !containsText(result.Warnings, "no valid citations") {
 		t.Fatalf("result = %+v", result)
 	}
 }
@@ -124,7 +124,7 @@ func TestSynthesisFallbackKeepsOneCanonicalSymbolPerPath(t *testing.T) {
 	writeEvidenceFile(t, root, "service.go", "package webhook\ntype Service struct{}\n")
 	manifest := evidenceManifest(root, "webhook.go", "service.go")
 	store := &fakeSearchStore{code: []core.Candidate{
-		{Type: "code", Path: "webhook.go", Symbol: "webhook.go", FileHash: manifest["webhook.go"].Hash, StartLine: 1, EndLine: 2, Content: "package webhook\ntype Webhook struct{}", Weight: 1},
+		{Type: "file", Path: "webhook.go", Symbol: "webhook.go", FileHash: manifest["webhook.go"].Hash, StartLine: 1, EndLine: 2, Content: "package webhook\ntype Webhook struct{}", Weight: 1},
 		{Type: "code", Path: "webhook.go", Symbol: "webhook.Webhook", FileHash: manifest["webhook.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Webhook struct{}", Weight: 1},
 		{Type: "code", Path: "service.go", Symbol: "webhook.Service", FileHash: manifest["service.go"].Hash, StartLine: 2, EndLine: 2, Content: "type Service struct{}", Weight: 1},
 	}}
@@ -137,6 +137,17 @@ func TestSynthesisFallbackKeepsOneCanonicalSymbolPerPath(t *testing.T) {
 	}
 	if len(result.Evidence) != 2 || result.Evidence[0].Symbol != "webhook.Webhook" || result.Evidence[1].Symbol != "webhook.Service" {
 		t.Fatalf("evidence = %+v", result.Evidence)
+	}
+}
+
+func TestFallbackKeepsMultipleCodeSymbolsFromOneFile(t *testing.T) {
+	candidates := []core.Candidate{
+		{ID: "C1", Type: "method", Path: "client.go", Symbol: "PublishWebhookDelivery"},
+		{ID: "C2", Type: "method", Path: "client.go", Symbol: "StartWebhookConsumer"},
+		{ID: "C3", Type: "method", Path: "client.go", Symbol: "processWebhookDeliveries"},
+	}
+	if got := fallbackCitationIDs(candidates, 32); !reflect.DeepEqual(got, []string{"C1", "C2", "C3"}) {
+		t.Fatalf("citations = %v", got)
 	}
 }
 
@@ -210,8 +221,8 @@ func TestSearchContextSupplementsSparseModelCitations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Evidence) != 2 {
-		t.Fatalf("evidence = %+v", result.Evidence)
+	if len(result.Evidence) != 2 || !strings.Contains(result.Summary, "webhook.go:2") || !strings.Contains(result.Summary, "service.go:2") {
+		t.Fatalf("result = %+v", result)
 	}
 }
 
@@ -253,13 +264,13 @@ type expandingStore struct {
 	calls     atomic.Int64
 }
 
-func (s *expandingStore) SearchCode(context.Context, string, string, []string, int) ([]core.Candidate, error) {
+func (s *expandingStore) SearchCode(context.Context, string, string, string, []string, int) ([]core.Candidate, error) {
 	s.calls.Add(1)
 	return nil, nil
 }
 func (s *expandingStore) SearchDocsFTS(_ context.Context, _, query string, _ []string, _ int) ([]core.Candidate, error) {
 	s.calls.Add(1)
-	if strings.Contains(query, "customer handler") {
+	if strings.Contains(query, "customer") {
 		return []core.Candidate{s.candidate}, nil
 	}
 	return nil, nil

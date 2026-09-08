@@ -25,11 +25,16 @@ const activeFilesCTE = `WITH active_files AS (
     )
 )`
 
-func (s *Store) SearchCode(ctx context.Context, projectID, query string, paths []string, limit int) ([]core.Candidate, error) {
-	normalized := normalizeSearchText(query)
-	if normalized == "" {
+func (s *Store) SearchCode(ctx context.Context, projectID, filterQuery, rankQuery string, paths []string, limit int) ([]core.Candidate, error) {
+	filterQuery = normalizeSearchText(filterQuery)
+	if filterQuery == "" {
 		return nil, nil
 	}
+	rankQuery = normalizeSearchText(rankQuery)
+	if rankQuery == "" {
+		rankQuery = filterQuery
+	}
+	filterLiteral := strings.Fields(filterQuery)[0]
 	pathSQL, pathArgs := pathPredicate("units", paths)
 	sql := activeFilesCTE + `
         SELECT units.id, units.name, units.qualified_name, units.kind, units.language, units.extension,
@@ -38,10 +43,11 @@ func (s *Store) SearchCode(ctx context.Context, projectID, query string, paths [
 		INNER JOIN active_files ON units.project_id = active_files.project_id
 			AND units.path = active_files.path AND units.file_hash = active_files.file_hash
 			AND units.generation = active_files.generation
-        WHERE units.project_id = ? AND active_files.deleted = false
-            AND hasAnyTokens(units.search_text, ?)` + pathSQL + `
-        LIMIT ?`
-	args := []any{projectID, projectID, normalized}
+		WHERE units.project_id = ? AND active_files.deleted = false
+			AND units.kind NOT IN ('file', 'package')
+			AND (hasAnyTokens(units.search_text, ?) OR positionCaseInsensitiveUTF8(units.search_text, ?) > 0)` + pathSQL + `
+		LIMIT ?`
+	args := []any{projectID, projectID, filterQuery, filterLiteral}
 	args = append(args, pathArgs...)
 	args = append(args, codeSearchPool)
 	rows, err := s.conn.Query(ctx, sql, args...)
@@ -58,13 +64,14 @@ func (s *Store) SearchCode(ctx context.Context, projectID, query string, paths [
 			&candidate.Content, &searchText, &candidate.FileHash, &candidate.Weight); err != nil {
 			return nil, fmt.Errorf("scan code search: %w", err)
 		}
-		candidate.Type = "code"
+		candidate.Type = kind
 		candidate.Match = "full_text"
 		candidate.Symbol = qualifiedName
 		if candidate.Symbol == "" {
 			candidate.Symbol = name
 		}
-		candidate.Score = lexicalScore(normalized, searchText, candidate.Weight)
+		candidate.Score = lexicalScore(rankQuery, searchText, candidate.Weight) +
+			3*lexicalScore(rankQuery, candidate.Path+" "+candidate.Symbol, candidate.Weight)
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {
@@ -266,24 +273,18 @@ func rankLexical(candidates []core.Candidate, limit int) []core.Candidate {
 		}
 		return candidates[i].ID < candidates[j].ID
 	})
-	selected := make([]bool, len(candidates))
 	counts := map[string]int{}
 	diverse := make([]core.Candidate, 0, len(candidates))
-	for round := 0; round < 3; round++ {
-		for index, candidate := range candidates {
-			if !selected[index] && counts[candidate.Path] == round {
-				selected[index] = true
-				counts[candidate.Path]++
-				diverse = append(diverse, candidate)
-			}
+	deferred := make([]core.Candidate, 0)
+	for _, candidate := range candidates {
+		if counts[candidate.Path] >= 3 {
+			deferred = append(deferred, candidate)
+			continue
 		}
+		counts[candidate.Path]++
+		diverse = append(diverse, candidate)
 	}
-	for index, candidate := range candidates {
-		if !selected[index] {
-			diverse = append(diverse, candidate)
-		}
-	}
-	candidates = diverse
+	candidates = append(diverse, deferred...)
 	limit = boundedLimit(limit)
 	if len(candidates) > limit {
 		candidates = candidates[:limit]

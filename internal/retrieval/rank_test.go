@@ -29,6 +29,36 @@ func TestExtractTermsKeepsLowercaseCodeLiterals(t *testing.T) {
 	}
 }
 
+func TestLiteralFormsIncludeCodeVocabularyRoots(t *testing.T) {
+	for term, want := range map[string]string{
+		"DTOs":       "dto",
+		"publishers": "publish",
+		"consumers":  "consume",
+		"handlers":   "handle",
+		"migrations": "migrate",
+	} {
+		if got := literalForms(term); !contains(got, want) {
+			t.Fatalf("literalForms(%q) = %v, missing %q", term, got, want)
+		}
+	}
+}
+
+func TestRankingQueryUsesCodeVocabularyRoots(t *testing.T) {
+	got := strings.Fields(rankingQuery([]string{"webhook", "DTOs", "publishers"}, "webhook"))
+	for _, want := range []string{"webhook", "dto", "publish"} {
+		if !contains(got, want) {
+			t.Fatalf("ranking query terms = %v, missing %q", got, want)
+		}
+	}
+}
+
+func TestFullTextQueryKeepsTheSubjectOnly(t *testing.T) {
+	question := "Find the complete webhook implementation: HTTP routes, handlers, service methods, domain models, DTOs and payloads, repositories, RabbitMQ publishers and consumers, SQL migrations, and tests"
+	if got := fullTextQuery(extractTerms(question), question); got != "webhook" {
+		t.Fatalf("full text query = %q, want webhook", got)
+	}
+}
+
 func TestMaxTokensDefaultsAndClamps(t *testing.T) {
 	if normalizedMaxTokens(0) != 3500 || normalizedMaxTokens(1) != 256 || normalizedMaxTokens(20_000) != 12_000 {
 		t.Fatal("max token bounds changed")
@@ -54,6 +84,38 @@ func TestRankBoostsWebhookPathsAndRouteDeclarations(t *testing.T) {
 	}}, extractTerms("webhook endpoint routes"))
 
 	if got[0].ID != "route" || got[1].ID != "service" {
+		t.Fatalf("ranked candidates = %+v", got)
+	}
+}
+
+func TestRouteDeclarationRequiresAPathLiteral(t *testing.T) {
+	if routeDeclaration(`received = r.Header.Get("Authorization")`) {
+		t.Fatal("HTTP header access was classified as a route")
+	}
+	if !routeDeclaration(`webhooks.POST("/redrive", controller.Redrive)`) {
+		t.Fatal("HTTP route was not detected")
+	}
+}
+
+func TestRankPrefersDirectLocationOverGraphExpansion(t *testing.T) {
+	got := rank([][]core.Candidate{
+		{{ID: "direct", Path: "internal/application/dto/webhook.go", Symbol: "dto.WebhookCreateRequest", Match: "full_text", Weight: 1}},
+		{{ID: "graph", Path: "internal/application/services/webhook/service.go", Symbol: "webhook.NewService", Match: "graph_distance_1", Weight: 1}},
+	}, []string{"webhook"})
+	if got[0].ID != "direct" {
+		t.Fatalf("ranked candidates = %+v", got)
+	}
+}
+
+func TestRankAddsRequestedFacetMatches(t *testing.T) {
+	got := rank([][]core.Candidate{{
+		{ID: "generic", Path: "internal/domain/webhook.go", Symbol: "domain.Webhook", Content: "type Webhook struct{}", Weight: 1},
+		{ID: "dto", Path: "internal/application/dto/webhook.go", Symbol: "dto.WebhookCreateRequest", Content: "type WebhookCreateRequest struct{}", Weight: 1},
+		{ID: "reconnect", Path: "internal/infrastructure/rabbitmq/client.go", Symbol: "rabbitmq.Client.reconnect", Content: "func reconnect()", Weight: 1},
+		{ID: "publisher", Path: "internal/infrastructure/rabbitmq/client.go", Symbol: "rabbitmq.Client.PublishWebhookDelivery", Content: "func PublishWebhookDelivery()", Weight: 1},
+	}}, extractTerms("webhook DTOs RabbitMQ publishers"))
+
+	if positions := candidatePositions(got); positions["dto"] > positions["generic"] || positions["publisher"] > positions["reconnect"] {
 		t.Fatalf("ranked candidates = %+v", got)
 	}
 }
@@ -96,6 +158,7 @@ func TestRankAppliesWeightsGraphDistanceAndDiversification(t *testing.T) {
 		{ID: "same2", Path: "same.go", Weight: 1},
 		{ID: "same3", Path: "same.go", Weight: 1},
 		{ID: "same4", Path: "same.go", Weight: 1},
+		{ID: "same5", Path: "same.go", Weight: 1},
 		{ID: "other", Path: "other.go", Weight: 1},
 	}}
 	got := rank(lists, nil)
@@ -109,8 +172,8 @@ func TestRankAppliesWeightsGraphDistanceAndDiversification(t *testing.T) {
 	for index, candidate := range got {
 		positions[candidate.ID] = index
 	}
-	if positions["other"] > positions["same4"] {
-		t.Fatalf("fourth same-file candidate was not deferred: %+v", got)
+	if positions["other"] > positions["same5"] {
+		t.Fatalf("fifth same-file candidate was not deferred: %+v", got)
 	}
 }
 
@@ -142,4 +205,12 @@ func score(values []core.Candidate, id string) float64 {
 		}
 	}
 	return -1
+}
+
+func candidatePositions(values []core.Candidate) map[string]int {
+	result := make(map[string]int, len(values))
+	for index, value := range values {
+		result[value.ID] = index
+	}
+	return result
 }

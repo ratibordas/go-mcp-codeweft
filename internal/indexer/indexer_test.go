@@ -185,6 +185,24 @@ func TestEmbeddingFailureActivatesDocumentsWithoutNewEmbeddings(t *testing.T) {
 	}
 }
 
+func TestSyncIndexesSQLAsSearchableText(t *testing.T) {
+	deps := newDeps(file("db/001.sql", "CREATE TABLE webhooks (id bigint);\n"))
+	idx := indexer.New(deps.config())
+	if _, err := idx.Sync(context.Background(), indexer.Delta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(deps.store.Derived) != 1 || len(deps.store.Derived[0].Chunks) != 1 {
+		t.Fatalf("derived = %+v", deps.store.Derived)
+	}
+	chunk := deps.store.Derived[0].Chunks[0]
+	if chunk.Extension != ".sql" || chunk.StartLine != 1 || chunk.EndLine != 1 {
+		t.Fatalf("chunk = %+v", chunk)
+	}
+	if len(deps.embedder.inputs) != 0 {
+		t.Fatalf("SQL must use full-text search without embeddings: %v", deps.embedder.inputs)
+	}
+}
+
 func TestPlannerWarningsDoNotDegradeSuccessfulRun(t *testing.T) {
 	deps := newDeps()
 	deps.planner.plan.Warnings = []string{"a.tmp: unsupported extension"}
@@ -735,6 +753,8 @@ func file(path, contents string) project.File {
 		result.Kind, result.Language, result.Extension = "code", "go", ".go"
 	case slices.Contains([]string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}, extension(path)):
 		result.Kind, result.Language, result.Extension = "code", "typescript", extension(path)
+	case extension(path) == ".sql":
+		result.Kind, result.Language, result.Extension = "document", "sql", ".sql"
 	default:
 		result.Kind, result.Language, result.Extension = "document", "markdown", ".md"
 	}

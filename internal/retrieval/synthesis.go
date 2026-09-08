@@ -20,6 +20,8 @@ var (
 	synthesisSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["summary","citations"],"properties":{"summary":{"type":"string"},"citations":{"type":"array","items":{"type":"string"}}}}`)
 )
 
+const maxEvidenceLocations = 32
+
 type expansionResponse struct {
 	Terms []string `json:"terms"`
 }
@@ -65,13 +67,15 @@ func (s *Service) SearchContext(ctx context.Context, req core.SearchRequest, sin
 		generationDuration += time.Since(callStarted)
 		if synthesisErr != nil {
 			warnings = append(warnings, "synthesis unavailable: "+synthesisErr.Error())
+			summary = fallbackSummary(candidates)
+			citations = fallbackCitationIDs(candidates, maxEvidenceLocations)
 		} else if len(generatedCitations) == 0 {
 			warnings = append(warnings, "synthesis returned no valid citations")
 			summary = fallbackSummary(candidates)
-			citations = fallbackCitationIDs(candidates, 20)
+			citations = fallbackCitationIDs(candidates, maxEvidenceLocations)
 		} else {
 			summary = generatedSummary
-			citations = supplementCitationIDs(generatedCitations, candidates, 20)
+			citations = supplementCitationIDs(generatedCitations, candidates, maxEvidenceLocations)
 		}
 	}
 	manifest := s.cfg.Freshener.Manifest()
@@ -136,20 +140,21 @@ func fallbackSummary(candidates []core.Candidate) string {
 }
 
 func supplementCitationIDs(primary []string, candidates []core.Candidate, limit int) []string {
-	paths := make(map[string]string, len(candidates))
+	byID := make(map[string]core.Candidate, len(candidates))
 	for _, candidate := range candidates {
-		paths[candidate.ID] = candidate.Path
+		byID[candidate.ID] = candidate
 	}
 	result := make([]string, 0, limit)
 	seenIDs := map[string]bool{}
-	seenPaths := map[string]bool{}
+	pathCounts := map[string]int{}
 	for _, ids := range [][]string{primary, fallbackCitationIDs(candidates, limit)} {
 		for _, id := range ids {
-			if seenIDs[id] || seenPaths[paths[id]] || len(result) == limit {
+			candidate, ok := byID[id]
+			if !ok || seenIDs[id] || pathCounts[candidate.Path] >= evidencePerPath(candidate) || len(result) == limit {
 				continue
 			}
 			seenIDs[id] = true
-			seenPaths[paths[id]] = true
+			pathCounts[candidate.Path]++
 			result = append(result, id)
 		}
 	}
@@ -157,31 +162,28 @@ func supplementCitationIDs(primary []string, candidates []core.Candidate, limit 
 }
 
 func fallbackCitationIDs(candidates []core.Candidate, limit int) []string {
-	paths := make([]string, 0, limit)
-	selected := map[string]core.Candidate{}
+	result := make([]string, 0, min(len(candidates), limit))
+	pathCounts := map[string]int{}
 	for _, candidate := range candidates {
-		key := candidate.Path
-		if key == "" {
-			key = candidate.ID
+		if len(result) == limit {
+			break
 		}
-		current, exists := selected[key]
-		if !exists {
-			if len(paths) == limit {
-				continue
-			}
-			paths = append(paths, key)
-			selected[key] = candidate
+		if candidate.Path != "" && pathCounts[candidate.Path] >= evidencePerPath(candidate) {
 			continue
 		}
-		if current.Symbol == current.Path && candidate.Symbol != candidate.Path {
-			selected[key] = candidate
+		result = append(result, candidate.ID)
+		if candidate.Path != "" {
+			pathCounts[candidate.Path]++
 		}
 	}
-	result := make([]string, 0, len(paths))
-	for _, key := range paths {
-		result = append(result, selected[key].ID)
-	}
 	return result
+}
+
+func evidencePerPath(candidate core.Candidate) int {
+	if candidate.Type == "doc" || candidate.Type == "documentation" || strings.EqualFold(candidate.Extension, ".md") {
+		return 1
+	}
+	return maxLocationsPerPath
 }
 
 func (s *Service) expand(ctx context.Context, question string) ([]string, error) {
@@ -215,7 +217,7 @@ func (s *Service) synthesize(ctx context.Context, question string, candidates []
 		ID, Type, Path, Symbol, Heading, Content string
 		StartLine, EndLine                       uint32
 	}
-	const instruction = "Return JSON only. Answer using only the supplied evidence. Cite only supplied IDs in the summary, with at most one ID per file and 20 IDs total. Do not create snippets or quotes. Never infer non-existence from missing evidence. If evidence is insufficient, say so and return no citations.\nQuestion: "
+	const instruction = "Return JSON only. Answer using only the supplied evidence. Cite only supplied IDs in the summary, with at most one ID per file and 20 IDs total. Do not create evidence text. Never infer non-existence from missing evidence. If evidence is insufficient, say so and return no citations.\nQuestion: "
 	items := make([]promptCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		item := promptCandidate{
@@ -411,13 +413,51 @@ func budgetEvidence(summary string, citations []string, byID map[string]core.Evi
 		result = append(result, evidence)
 		included[id] = true
 	}
-	summary = removeRejectedMarkers(summary, included)
-	used = estimatedTokens(summary)
-	for _, evidence := range result {
-		encoded, _ := json.Marshal(evidence)
-		used += estimatedTokens(string(encoded))
+	for {
+		filtered := removeRejectedMarkers(summary, included)
+		filtered = appendEvidenceLocations(filtered, result)
+		used = estimatedTokens(filtered)
+		for _, evidence := range result {
+			encoded, _ := json.Marshal(evidence)
+			used += estimatedTokens(string(encoded))
+		}
+		if used <= budget {
+			return filtered, result, used, truncated
+		}
+		truncated = true
+		if len(result) == 0 {
+			return "", nil, 0, true
+		}
+		delete(included, result[len(result)-1].ID)
+		result = result[:len(result)-1]
 	}
-	return summary, result, used, truncated
+}
+
+func appendEvidenceLocations(summary string, evidence []core.Evidence) string {
+	locations := make([]string, 0, len(evidence))
+	for _, item := range evidence {
+		if strings.Contains(summary, item.Path) {
+			continue
+		}
+		location := fmt.Sprintf("%s:%d", item.Path, item.StartLine)
+		if item.EndLine != item.StartLine {
+			location += fmt.Sprintf("-%d", item.EndLine)
+		}
+		if item.Symbol != "" {
+			location += " (" + item.Symbol + ")"
+		}
+		if item.ID != "" {
+			location += " [" + item.ID + "]"
+		}
+		locations = append(locations, location)
+	}
+	if len(locations) == 0 {
+		return summary
+	}
+	if summary != "" {
+		summary += "\n"
+	}
+	return summary + "Locations: " + strings.Join(locations, "; ") + "."
 }
 
 func estimatedTokens(value string) int { return (utf8.RuneCountInString(value) + 3) / 4 }

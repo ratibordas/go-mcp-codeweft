@@ -13,17 +13,31 @@ import (
 const (
 	rrfConstant          = 60.0
 	candidateTokenBudget = 12_000
+	maxLocationsPerPath  = 4
 )
 
 var (
 	quotedTerm  = regexp.MustCompile(`["']([^"']+)["']`)
 	headingTerm = regexp.MustCompile(`(?:\b[A-Z][A-Za-z0-9_-]*\s+){1,}[A-Z][A-Za-z0-9_-]*\b`)
 	termToken   = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*`)
+	routeCall   = regexp.MustCompile("(?i)\\.(?:group|get|post|patch|delete|put)\\(\\s*[\"'`]/")
 )
 
 var searchStopwords = map[string]bool{
-	"about": true, "also": true, "find": true, "from": true, "into": true,
-	"that": true, "the": true, "this": true, "where": true, "with": true,
+	"about": true, "actual": true, "also": true, "codebase": true, "complete": true,
+	"find": true, "from": true, "implementation": true, "into": true, "location": true,
+	"locations": true, "method": true, "methods": true, "project": true, "relevant": true,
+	"repository": true, "return": true, "service": true, "services": true, "that": true,
+	"the": true, "this": true, "where": true, "with": true,
+}
+
+var searchQualifiers = map[string]bool{
+	"controller": true, "controllers": true,
+	"consumer": true, "consumers": true, "domain": true, "dto": true, "dtos": true,
+	"handler": true, "handlers": true, "migration": true, "migrations": true,
+	"model": true, "models": true, "payload": true, "payloads": true, "publisher": true,
+	"publishers": true, "rabbitmq": true, "repositories": true, "repository": true,
+	"sql": true, "test": true, "tests": true,
 }
 
 func extractTerms(question string) []string {
@@ -48,6 +62,9 @@ func extractTerms(question string) []string {
 	}
 	for _, token := range termToken.FindAllString(question, -1) {
 		lower := strings.ToLower(token)
+		if searchStopwords[lower] {
+			continue
+		}
 		if strings.ContainsAny(token, "/._") || identifierShaped(token) || len(lower) >= 4 && !searchStopwords[lower] {
 			add(token)
 		}
@@ -135,35 +152,37 @@ func boostedScore(candidate core.Candidate, terms []string) float64 {
 	lowerSymbol := strings.ToLower(candidate.Symbol)
 	lowerContent := strings.ToLower(candidate.Content)
 	for _, term := range terms {
+		termBoost := 0.0
 		if term == candidate.Path || term == path.Base(candidate.Path) {
-			boost = max(boost, 2)
+			termBoost = max(termBoost, 2)
 		}
 		if term == candidate.Symbol || strings.HasSuffix(candidate.Symbol, "."+term) {
-			boost = max(boost, 1.5)
+			termBoost = max(termBoost, 1.5)
 		}
 		if candidate.Heading != "" && strings.Contains(strings.ToLower(candidate.Heading), strings.ToLower(term)) {
-			boost = max(boost, .5)
+			termBoost = max(termBoost, .5)
 		}
 		for _, form := range literalForms(term) {
 			if strings.Contains(lowerPath, form) {
-				boost = max(boost, 2.5)
+				termBoost = max(termBoost, 2.5)
 				if !routeTerm(term) {
 					conceptMatch = true
 				}
 			}
 			if strings.Contains(lowerSymbol, form) {
-				boost = max(boost, 2)
+				termBoost = max(termBoost, 2)
 				if !routeTerm(term) {
 					conceptMatch = true
 				}
 			}
 			if strings.Contains(lowerContent, form) {
-				boost = max(boost, .75)
+				termBoost = max(termBoost, .75)
 				if !routeTerm(term) {
 					conceptMatch = true
 				}
 			}
 		}
+		boost += termBoost
 	}
 	if routeIntent(terms) && conceptMatch && routeDeclaration(lowerContent) {
 		boost += 3.5
@@ -174,25 +193,37 @@ func boostedScore(candidate core.Candidate, terms []string) float64 {
 	if candidate.Match == "exact_symbol" {
 		boost = max(boost, 1.5)
 	}
-	if candidate.Match == "graph_distance_1" {
-		boost += 1
-	}
 	score := (candidate.Score + boost) * sourceWeight(candidate)
-	if candidate.Match == "graph_distance_2" {
-		score *= .75
+	if candidate.Match == "graph_distance_1" {
+		score *= .85
+	} else if candidate.Match == "graph_distance_2" {
+		score *= .65
 	}
 	return score
 }
 
 func literalForms(term string) []string {
 	term = strings.ToLower(strings.TrimSpace(term))
-	if len(term) < 4 {
+	if len(term) < 3 {
 		return nil
 	}
-	if strings.HasSuffix(term, "s") && len(term) > 4 {
-		return []string{term, strings.TrimSuffix(term, "s")}
+	forms := []string{term}
+	singular := term
+	if strings.HasSuffix(term, "s") && len(term) > 3 {
+		singular = strings.TrimSuffix(term, "s")
+		forms = append(forms, singular)
 	}
-	return []string{term}
+	switch singular {
+	case "publisher":
+		forms = append(forms, "publish")
+	case "consumer":
+		forms = append(forms, "consume")
+	case "handler":
+		forms = append(forms, "handle")
+	case "migration":
+		forms = append(forms, "migrate")
+	}
+	return unique(forms)
 }
 
 func routeIntent(terms []string) bool {
@@ -213,12 +244,7 @@ func routeTerm(term string) bool {
 }
 
 func routeDeclaration(source string) bool {
-	for _, marker := range []string{".group(", ".get(", ".post(", ".patch(", ".delete(", ".put(", "@router"} {
-		if strings.Contains(source, marker) {
-			return true
-		}
-	}
-	return false
+	return routeCall.MatchString(source) || strings.Contains(strings.ToLower(source), "@router")
 }
 
 func filterRouteIntent(candidates []core.Candidate, terms []string) []core.Candidate {
@@ -228,7 +254,7 @@ func filterRouteIntent(candidates []core.Candidate, terms []string) []core.Candi
 	subjects := []string{}
 	for _, term := range terms {
 		lower := strings.ToLower(term)
-		if !routeTerm(term) && !searchStopwords[lower] {
+		if !routeTerm(term) && !searchStopwords[lower] && !searchQualifiers[lower] {
 			subjects = append(subjects, term)
 		}
 	}
@@ -293,7 +319,7 @@ func diversify(candidates []core.Candidate) []core.Candidate {
 	primary := make([]core.Candidate, 0, len(candidates))
 	deferred := make([]core.Candidate, 0)
 	for _, candidate := range candidates {
-		if candidate.Path != "" && counts[candidate.Path] >= 3 {
+		if candidate.Path != "" && counts[candidate.Path] >= maxLocationsPerPath {
 			deferred = append(deferred, candidate)
 			continue
 		}

@@ -95,7 +95,7 @@ func TestDiscoverOnlyReturnsIndexedLanguagesAndResolutionFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"main.go", "notes.md", "package.json", "view.jsx"}
+	want := []string{"main.go", "notes.md", "package.json", "query.sql", "view.jsx"}
 	if paths := filePaths(files); !reflect.DeepEqual(paths, want) {
 		t.Fatalf("paths = %q, want %q", paths, want)
 	}

@@ -318,7 +318,7 @@ func (s *Store) LoadLatestSuccessfulRun(ctx context.Context, projectID string) (
 }
 
 func (s *Store) LoadEmbeddingPending(ctx context.Context, projectID string) ([]string, error) {
-	const query = activeFilesCTE + ` SELECT DISTINCT chunks.path FROM doc_chunks AS chunks INNER JOIN active_files ON chunks.project_id = active_files.project_id AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash AND chunks.generation = active_files.generation WHERE chunks.project_id = ? AND active_files.deleted = false AND length(chunks.embedding) = 0`
+	const query = activeFilesCTE + ` SELECT DISTINCT chunks.path FROM doc_chunks AS chunks INNER JOIN active_files ON chunks.project_id = active_files.project_id AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash AND chunks.generation = active_files.generation WHERE chunks.project_id = ? AND active_files.deleted = false AND chunks.extension = '.md' AND length(chunks.embedding) = 0`
 	rows, err := s.conn.Query(ctx, query, projectID, projectID)
 	if err != nil {
 		return nil, err

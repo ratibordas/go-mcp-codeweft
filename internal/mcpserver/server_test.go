@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,6 +27,15 @@ func TestServerRegistersFourTypedTools(t *testing.T) {
 		names[index] = tool.Name
 		if tool.InputSchema == nil || tool.OutputSchema == nil {
 			t.Fatalf("tool %q has no inferred schema", tool.Name)
+		}
+		if tool.Name == "search_context" {
+			encoded, err := json.Marshal(tool.OutputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(encoded), `"snippet"`) {
+				t.Fatalf("search_context schema still exposes code snippets: %s", encoded)
+			}
 		}
 	}
 	sort.Strings(names)
@@ -61,6 +71,12 @@ func TestSearchReturnsStructuredOutputAndImpactValidatesInput(t *testing.T) {
 	}
 	if !invalid.IsError {
 		t.Fatalf("invalid impact result = %+v", invalid)
+	}
+	valid, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{Name: "impact_analysis", Arguments: map[string]any{
+		"symbol": "A", "direction": "both", "depth": 1, "max_tokens": 512,
+	}})
+	if err != nil || valid.IsError || services.impactRequest.MaxTokens != 512 {
+		t.Fatalf("valid impact result=%+v request=%+v err=%v", valid, services.impactRequest, err)
 	}
 }
 
@@ -104,6 +120,7 @@ func connectTestServer(t *testing.T, services *fakeServices, options *mcp.Client
 
 type fakeServices struct {
 	contextResult core.ContextResult
+	impactRequest core.ImpactRequest
 	mode          indexer.Mode
 }
 
@@ -111,7 +128,8 @@ func (f *fakeServices) SearchContext(context.Context, core.SearchRequest, core.P
 	return f.contextResult, nil
 }
 
-func (*fakeServices) Impact(context.Context, core.ImpactRequest, core.ProgressSink) (core.ImpactResult, error) {
+func (f *fakeServices) Impact(_ context.Context, request core.ImpactRequest, _ core.ProgressSink) (core.ImpactResult, error) {
+	f.impactRequest = request
 	return core.ImpactResult{}, nil
 }
 

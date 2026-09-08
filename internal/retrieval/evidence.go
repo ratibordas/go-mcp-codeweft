@@ -64,13 +64,14 @@ func extractEvidence(root string, candidate core.Candidate, manifests ...map[str
 		Path: candidate.Path, Symbol: candidate.Symbol, Relation: relation,
 		StartLine: candidate.StartLine, EndLine: candidate.EndLine,
 	}
-	if extension == ".md" || candidate.Type == "doc" || candidate.Type == "documentation" {
+	if strings.EqualFold(extension, ".md") {
 		evidence.Type = "documentation"
-		evidence.Format = "markdown"
+		evidence.Format = strings.TrimPrefix(extension, ".")
+		if extension == ".md" {
+			evidence.Format = "markdown"
+		}
 		evidence.Heading = candidate.Heading
 		evidence.Quote = text
-	} else {
-		evidence.Snippet = text
 	}
 	return evidence, nil
 }

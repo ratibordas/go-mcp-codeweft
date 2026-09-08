@@ -49,12 +49,20 @@ func TestMetadataFromActiveLeavesMissingGoOwnershipUnknown(t *testing.T) {
 
 func TestRunStatusRestoresSuccessfulTargetGeneration(t *testing.T) {
 	manifest := map[string]core.FileState{"a.go": {Path: "a.go", Generation: 3}}
-	ready := runStatus(RunSnapshot{State: "ready", StartGeneration: 3, TargetGeneration: 5}, manifest)
+	ready := runStatus(RunSnapshot{State: "ready", StartGeneration: 3, TargetGeneration: 5, Changed: 1}, manifest)
 	if ready.ActiveGeneration != 5 {
 		t.Fatalf("ready active generation = %d, want 5", ready.ActiveGeneration)
 	}
 	pending := runStatus(RunSnapshot{State: "degraded", StartGeneration: 5, TargetGeneration: 6, Pending: []string{"a.go"}}, manifest)
 	if pending.ActiveGeneration != 5 {
 		t.Fatalf("pending active generation = %d, want 5", pending.ActiveGeneration)
+	}
+}
+
+func TestRunStatusDoesNotPromoteNoOpRunGeneration(t *testing.T) {
+	manifest := map[string]core.FileState{"a.go": {Path: "a.go", Generation: 3}}
+	status := runStatus(RunSnapshot{State: "ready", StartGeneration: 3, TargetGeneration: 5}, manifest)
+	if status.ActiveGeneration != 3 || status.TargetGeneration != 3 {
+		t.Fatalf("no-op generations = active %d, target %d; want 3", status.ActiveGeneration, status.TargetGeneration)
 	}
 }

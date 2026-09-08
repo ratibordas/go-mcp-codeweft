@@ -21,6 +21,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/goparser"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/markdown"
+	"github.com/ratibordas/go-mcp-codeweft/internal/plaintext"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 	storepkg "github.com/ratibordas/go-mcp-codeweft/internal/store"
 	"github.com/ratibordas/go-mcp-codeweft/internal/tsparser"
@@ -882,7 +883,7 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 	for path, input := range inputs {
 		allHashes[path] = input.file.Hash
 	}
-	goPaths, scriptPaths, markdownPaths, resolutionPaths := []string{}, []string{}, []string{}, []string{}
+	goPaths, scriptPaths, markdownPaths, textPaths, resolutionPaths := []string{}, []string{}, []string{}, []string{}, []string{}
 	for path, input := range inputs {
 		switch {
 		case input.file.Kind == "resolution":
@@ -893,11 +894,14 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 			scriptPaths = append(scriptPaths, path)
 		case input.file.Extension == ".md":
 			markdownPaths = append(markdownPaths, path)
+		case input.file.Extension == ".sql":
+			textPaths = append(textPaths, path)
 		}
 	}
 	sort.Strings(goPaths)
 	sort.Strings(scriptPaths)
 	sort.Strings(markdownPaths)
+	sort.Strings(textPaths)
 	sort.Strings(resolutionPaths)
 	for _, filePath := range resolutionPaths {
 		outputs[filePath] = core.IndexedFile{File: fileState(i.cfg.ProjectID, inputs[filePath].file, generation)}
@@ -918,6 +922,11 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 			warnings = append(warnings, warning)
 		}
 		outputs[filePath] = normalizeIndexed(indexed, indexed.File)
+	}
+	for _, filePath := range textPaths {
+		input := inputs[filePath]
+		state := fileState(i.cfg.ProjectID, input.file, generation)
+		outputs[filePath] = normalizeIndexed(core.IndexedFile{File: state, Chunks: plaintext.Parse(filePath, input.data, input.file.Hash)}, state)
 	}
 	if len(goPaths) != 0 {
 		patterns := packagePatterns(goPaths, i.metadata)
@@ -983,10 +992,16 @@ func (i *Indexer) embed(ctx context.Context, outputs map[string]core.IndexedFile
 	hashes := []string{}
 	for _, path := range sortedOutputPaths(outputs) {
 		file := outputs[path]
+		if !strings.EqualFold(file.File.Extension, ".md") {
+			continue
+		}
 		for index, chunk := range file.Chunks {
 			refs = append(refs, chunkRef{path: path, index: index})
 			hashes = append(hashes, chunk.ChunkHash)
 		}
+	}
+	if len(refs) == 0 {
+		return nil, map[string]bool{}, nil
 	}
 	reused, err := i.cfg.Store.LookupEmbeddings(ctx, i.cfg.ProjectID, hashes)
 	if err != nil {
@@ -1372,7 +1387,7 @@ func packagePatterns(paths []string, metadata graph.ChangeMetadata) []string {
 }
 
 func supported(extension string) bool {
-	return extension == ".go" || extension == ".md" || scriptExtension(extension)
+	return extension == ".go" || extension == ".md" || extension == ".sql" || scriptExtension(extension)
 }
 
 func scriptExtension(extension string) bool {
@@ -1531,10 +1546,14 @@ func runStatus(run RunSnapshot, manifest map[string]core.FileState) core.IndexSt
 			active = file.Generation
 		}
 	}
-	if len(run.Pending) == 0 && run.TargetGeneration > active {
+	if len(run.Pending) == 0 && (run.Changed != 0 || run.Deleted != 0) && run.TargetGeneration > active {
 		active = run.TargetGeneration
 	} else if len(run.Pending) != 0 && run.StartGeneration > active {
 		active = run.StartGeneration
+	}
+	target := run.TargetGeneration
+	if len(run.Pending) == 0 && run.Changed == 0 && run.Deleted == 0 {
+		target = active
 	}
 	lastSuccess := time.Time{}
 	if run.FinishedAt != nil {
@@ -1544,7 +1563,7 @@ func runStatus(run RunSnapshot, manifest map[string]core.FileState) core.IndexSt
 	if state == "" {
 		state = "idle"
 	}
-	return core.IndexStatus{State: state, Phase: run.Phase, ActiveGeneration: active, TargetGeneration: run.TargetGeneration, LastSuccess: lastSuccess, Pending: append([]string(nil), run.Pending...), Warnings: append([]string(nil), run.Warnings...), PhaseTimings: cloneDurations(run.PhaseTimings), Progress: core.Progress{Completed: run.Completed, Total: run.Total, Changed: run.Changed, Deleted: run.Deleted, Skipped: run.Skipped, Failed: run.Failed, FilesPerSecond: run.FilesPerSecond, ChunksPerSecond: run.ChunksPerSecond, ETA: run.ETA}}
+	return core.IndexStatus{State: state, Phase: run.Phase, ActiveGeneration: active, TargetGeneration: target, LastSuccess: lastSuccess, Pending: append([]string(nil), run.Pending...), Warnings: append([]string(nil), run.Warnings...), PhaseTimings: cloneDurations(run.PhaseTimings), Progress: core.Progress{Completed: run.Completed, Total: run.Total, Changed: run.Changed, Deleted: run.Deleted, Skipped: run.Skipped, Failed: run.Failed, FilesPerSecond: run.FilesPerSecond, ChunksPerSecond: run.ChunksPerSecond, ETA: run.ETA}}
 }
 
 func cloneDurations(values map[string]time.Duration) map[string]time.Duration {

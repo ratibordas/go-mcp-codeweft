@@ -2,6 +2,7 @@ package retrieval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -21,7 +22,7 @@ type Freshener interface {
 }
 
 type SearchStore interface {
-	SearchCode(context.Context, string, string, []string, int) ([]core.Candidate, error)
+	SearchCode(context.Context, string, string, string, []string, int) ([]core.Candidate, error)
 	SearchDocsFTS(context.Context, string, string, []string, int) ([]core.Candidate, error)
 	SearchDocsVector(context.Context, string, []float32, []string, int) ([]core.Candidate, error)
 }
@@ -81,10 +82,8 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	indexing := time.Since(started)
 	retrievalStarted := time.Now()
 	terms := extractTerms(req.Question)
-	query := strings.TrimSpace(req.Question)
-	if extra := strings.Join(terms, " "); extra != "" {
-		query += " " + extra
-	}
+	query := fullTextQuery(terms, req.Question)
+	rankQuery := rankingQuery(terms, query)
 
 	type searchResult struct {
 		kind       string
@@ -93,7 +92,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	}
 	results := make(chan searchResult, 3)
 	go func() {
-		items, searchErr := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, searchPaths, 50)
+		items, searchErr := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, rankQuery, searchPaths, 50)
 		results <- searchResult{kind: "code", candidates: items, err: searchErr}
 	}()
 	go func() {
@@ -148,6 +147,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	}
 	candidates := rank(lists, terms)
 	candidates = filterRouteIntent(candidates, terms)
+	candidates = concreteLocations(candidates)
 	for index := range candidates {
 		candidates[index] = focusCandidate(candidates[index], terms)
 	}
@@ -157,6 +157,37 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 		Candidates: candidates, Warnings: unique(warnings), Generation: syncResult.Generation,
 		Indexing: indexing, Retrieval: time.Since(retrievalStarted),
 	}, nil
+}
+
+func fullTextQuery(terms []string, question string) string {
+	primary := make([]string, 0, len(terms))
+	for _, term := range terms {
+		lower := strings.ToLower(term)
+		if !routeTerm(term) && !searchQualifiers[lower] && !searchStopwords[lower] && !strings.ContainsAny(term, "/\\") {
+			primary = append(primary, term)
+		}
+	}
+	if len(primary) != 0 {
+		return strings.Join(primary, " ")
+	}
+	if len(terms) != 0 {
+		return strings.Join(terms, " ")
+	}
+	return strings.TrimSpace(question)
+}
+
+func rankingQuery(terms []string, fallback string) string {
+	result := make([]string, 0, len(terms))
+	for _, term := range terms {
+		if !searchStopwords[strings.ToLower(term)] && !strings.ContainsAny(term, "/\\") {
+			result = append(result, literalForms(term)...)
+		}
+	}
+	result = unique(result)
+	if len(result) == 0 {
+		return fallback
+	}
+	return strings.Join(result, " ")
 }
 
 func compactIndexWarnings(warnings []string) []string {
@@ -231,10 +262,49 @@ func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.
 	}
 	result.Generation = syncResult.Generation
 	result.Warnings = append(result.Warnings, compactIndexWarnings(syncResult.Warnings)...)
+	result.Origin = impactLocation(result.Origin)
+	matches := make([]core.Candidate, 0, len(result.Matches))
+	for _, match := range result.Matches {
+		if usefulGraphLocation(match) {
+			matches = append(matches, impactLocation(match))
+		}
+	}
+	result.Matches = matches
+	requested := req.MaxTokens
+	if requested == 0 {
+		requested = s.cfg.MaxTokens
+	}
+	requested = normalizedMaxTokens(requested)
+	result.Matches, result.Budget = budgetImpact(result.Origin, result.Matches, requested)
 	result.Timing.Indexing = indexing
 	result.Timing.Retrieval = time.Since(graphStarted)
 	result.Timing.Total = time.Since(started)
 	return result, nil
+}
+
+func budgetImpact(origin core.Candidate, matches []core.Candidate, requested int) ([]core.Candidate, core.Budget) {
+	encoded, _ := json.Marshal(origin)
+	used := estimatedTokens(string(encoded))
+	result := make([]core.Candidate, 0, len(matches))
+	truncated := false
+	for _, match := range matches {
+		encoded, _ = json.Marshal(match)
+		tokens := estimatedTokens(string(encoded))
+		if used+tokens > requested {
+			truncated = true
+			continue
+		}
+		used += tokens
+		result = append(result, match)
+	}
+	return result, core.Budget{Requested: requested, Used: used, Truncated: truncated}
+}
+
+func impactLocation(candidate core.Candidate) core.Candidate {
+	return core.Candidate{
+		Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation,
+		StartLine: candidate.StartLine, EndLine: candidate.EndLine,
+	}
 }
 
 func expandGraph(g *graph.Graph, terms, paths []string, depth int) []core.Candidate {
@@ -250,7 +320,7 @@ func expandGraph(g *graph.Graph, terms, paths []string, depth int) []core.Candid
 	for _, term := range terms {
 		impact := g.Impact(term, graph.Both, depth)
 		for _, candidate := range impact.Matches {
-			if seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
+			if !usefulGraphLocation(candidate) || seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
 				continue
 			}
 			seen[candidateKey(candidate)] = true
@@ -283,7 +353,7 @@ func expandCandidateGraph(g *graph.Graph, seeds []core.Candidate, paths []string
 			if candidate.Symbol == "" {
 				candidate.Symbol = match.Unit.Name
 			}
-			if seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
+			if !usefulGraphLocation(candidate) || seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
 				continue
 			}
 			seen[candidateKey(candidate)] = true
@@ -292,6 +362,21 @@ func expandCandidateGraph(g *graph.Graph, seeds []core.Candidate, paths []string
 		if seeded == 12 {
 			break
 		}
+	}
+	return result
+}
+
+func usefulGraphLocation(candidate core.Candidate) bool {
+	return candidate.Type != "file" && candidate.Type != "package" && candidate.Relation != "imports" && candidate.Relation != "contains"
+}
+
+func concreteLocations(candidates []core.Candidate) []core.Candidate {
+	result := make([]core.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Type == "file" || candidate.Type == "package" {
+			continue
+		}
+		result = append(result, candidate)
 	}
 	return result
 }

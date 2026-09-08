@@ -60,8 +60,8 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 
 ## MCP tools
 
-- `search_context`: synchronize changes and return a compact cited context pack.
-- `impact_analysis`: traverse deterministic upstream, downstream, or bidirectional code impact at depth 1 or 2.
+- `search_context`: synchronize changes and return a compact cited context pack. Code evidence contains only paths, symbols, relations, and line ranges; Markdown evidence also contains exact quotes.
+- `impact_analysis`: return only origin and affected code locations for deterministic upstream, downstream, or bidirectional traversal at depth 1 or 2.
 - `refresh_index`: join or start a delta or full refresh with progress.
 - `index_status`: report generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
 
@@ -105,28 +105,28 @@ CODEWEFT_OLLAMA_URL
 CODEWEFT_OLLAMA_TOKEN
 ```
 
-`max_tokens` accepts 256 through 12,000 and defaults to 3,500. Graph depth accepts 1 or 2. Files default to a 2 MiB limit.
+`max_tokens` accepts 256 through 12,000 and defaults to 3,500 for both context search and impact analysis. Graph depth accepts 1 or 2. Files default to a 2 MiB limit.
 
 ## Freshness guarantees
 
 Git status and diffs produce a cheap candidate set. Metadata narrows hashing, but SHA-256 content hashes are authoritative. Changed files, affected reverse dependencies, resolution files, renames, and deletions receive a new generation. Derived rows are written first; the active file hash is changed last. A retrieval waits for its relevant refresh or reports pending freshness instead of returning known-stale evidence.
 
-Before returning evidence, Codeweft reads the current file again and verifies both the active manifest hash and the current SHA-256. Code evidence is an exact line-range snippet. Markdown evidence is an exact quote with heading, extension, and line range.
+Before returning evidence, Codeweft reads the current file again and verifies both the active manifest hash and the current SHA-256. Code and SQL evidence contains a path, symbol when available, relation, extension, and exact line range without source text. Markdown evidence also contains an exact quote and heading.
 
 ## Degraded behavior
 
 - Missing generation model: ranked evidence without a synthesized summary.
-- Missing embeddings or vector search: code FTS, Markdown FTS, exact matches, and graph traversal remain available.
+- Missing embeddings or vector search: code, SQL, and Markdown full-text search, exact matches, and graph traversal remain available.
 - Parser or mid-index file change: the affected path is reported as pending or contributes no stale structural rows.
 - Incomplete graph resolution: conservative results and warnings; direct file inspection remains the fallback.
 
 ## Supported files
 
-Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. Other formats are ignored in the MVP.
+Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. `.sql` files are line-aware full-text evidence and are not embedded or structurally parsed. Other formats are ignored in the MVP.
 
 ## Exclusions
 
-Secrets, common dependency/build/cache directories, generated Go, minified assets, binary files, and files above the configured limit are excluded. Tests can be disabled. Exact path, directory-name, and filename exclusions are configurable. Codeweft does not run tests, generators, builds, package downloads, or project binaries while indexing.
+Secrets, common dependency/build/cache directories, generated Go, minified assets, binary files, and files above the configured limit are excluded. Tests are indexed by default and can be disabled with `index.include_tests: false`. Exact path, directory-name, and filename exclusions are configurable. Codeweft does not run tests, generators, builds, package downloads, or project binaries while indexing.
 
 ## Benchmarking
 

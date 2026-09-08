@@ -15,7 +15,8 @@ func TestEvidenceExtractsCurrentCodeAndMarkdown(t *testing.T) {
 	root := t.TempDir()
 	writeEvidenceFile(t, root, "code.go", "one\r\ntwo\r\nthree\r\n")
 	writeEvidenceFile(t, root, "docs.md", "# API\nExact quote.\n")
-	manifest := evidenceManifest(root, "code.go", "docs.md")
+	writeEvidenceFile(t, root, "schema.sql", "CREATE TABLE webhooks (id bigint);\n")
+	manifest := evidenceManifest(root, "code.go", "docs.md", "schema.sql")
 	code, err := extractEvidence(root, core.Candidate{ID: "C1", Type: "code", Language: "go", Path: "code.go", FileHash: manifest["code.go"].Hash, StartLine: 2, EndLine: 3}, manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -24,8 +25,12 @@ func TestEvidenceExtractsCurrentCodeAndMarkdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code.Snippet != "two\nthree" || code.Quote != "" || doc.Quote != "# API\nExact quote." || doc.Snippet != "" || doc.Format != "markdown" {
-		t.Fatalf("code=%+v doc=%+v", code, doc)
+	sql, err := extractEvidence(root, core.Candidate{ID: "D2", Type: "doc", Extension: ".sql", Path: "schema.sql", FileHash: manifest["schema.sql"].Hash, StartLine: 1, EndLine: 1}, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code.Quote != "" || doc.Quote != "# API\nExact quote." || doc.Format != "markdown" || sql.Quote != "" || sql.Type != "code" {
+		t.Fatalf("code=%+v doc=%+v sql=%+v", code, doc, sql)
 	}
 }
 

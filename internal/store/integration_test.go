@@ -81,7 +81,7 @@ func TestSearchesUseOnlyTheActiveFileHash(t *testing.T) {
 
 func searchCode(t *testing.T, s *Store, ctx context.Context, projectID string) []core.Candidate {
 	t.Helper()
-	got, err := s.SearchCode(ctx, projectID, "visibility", nil, 50)
+	got, err := s.SearchCode(ctx, projectID, "visibility", "visibility", nil, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

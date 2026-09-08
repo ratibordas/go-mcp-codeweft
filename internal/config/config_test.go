@@ -25,6 +25,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Ollama.EmbeddingModel != "qwen3-embedding:0.6b" || cfg.Ollama.EmbeddingDimensions != 1024 {
 		t.Fatalf("unexpected embedding defaults: %+v", cfg.Ollama)
 	}
+	if !cfg.Index.IncludeTests {
+		t.Fatal("tests must be indexed by default")
+	}
 }
 
 func TestLoadRejectsRelativeProject(t *testing.T) {
@@ -58,6 +61,21 @@ func TestLoadAppliesConfigAndEnvironmentPrecedence(t *testing.T) {
 	}
 	if cfg.ClickHouse.DSN != "env-dsn" || cfg.Ollama.BaseURL != "http://environment" {
 		t.Fatal("environment connection settings not applied")
+	}
+}
+
+func TestLoadAllowsTestsToBeExcludedExplicitly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("index:\n  include_tests: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load([]string{"--project", dir, "--config", path}, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Index.IncludeTests {
+		t.Fatal("explicit include_tests: false was ignored")
 	}
 }
 

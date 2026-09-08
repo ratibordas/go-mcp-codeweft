@@ -205,15 +205,16 @@ func TestSearchDocsVectorRejectsInvalidEmbedding(t *testing.T) {
 	}
 }
 
-func TestRankLexicalDiversifiesPathsBeforeLimit(t *testing.T) {
+func TestRankLexicalKeepsUpToThreeBestSymbolsPerPath(t *testing.T) {
 	candidates := []core.Candidate{
 		{ID: "a1", Path: "a.go", Score: 5},
 		{ID: "a2", Path: "a.go", Score: 4},
 		{ID: "a3", Path: "a.go", Score: 3},
+		{ID: "a4", Path: "a.go", Score: 2.5},
 		{ID: "b1", Path: "b.go", Score: 2},
 	}
-	got := rankLexical(candidates, 2)
-	if len(got) != 2 || got[0].ID != "a1" || got[1].ID != "b1" {
+	got := rankLexical(candidates, 4)
+	if len(got) != 4 || got[0].ID != "a1" || got[1].ID != "a2" || got[2].ID != "a3" || got[3].ID != "b1" {
 		t.Fatalf("candidates = %+v", got)
 	}
 }
@@ -281,7 +282,7 @@ func TestCurrentQueriesFilterActiveHash(t *testing.T) {
 	db := newRecordingDB()
 	s := NewWithDB(db)
 	ctx := context.Background()
-	if _, err := s.SearchCode(ctx, "p", "needle", nil, 10); err != nil {
+	if _, err := s.SearchCode(ctx, "p", "needle", "needle", nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SearchDocsFTS(ctx, "p", "needle", nil, 10); err != nil {
@@ -335,7 +336,7 @@ func TestSearchCodeRanksLexicalMatchesAndBindsPaths(t *testing.T) {
 		{"high", "High", "pkg.High", "function", "go", ".go", "safe.go", uint32(3), uint32(4), "needle phrase", "needle phrase", "hash", float64(2)},
 	}}}
 	path := "safe.go') OR 1 = 1 --"
-	got, err := NewWithDB(db).SearchCode(context.Background(), "p", "needle phrase", []string{path}, 1)
+	got, err := NewWithDB(db).SearchCode(context.Background(), "p", "needle", "needle phrase", []string{path}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,11 +344,26 @@ func TestSearchCodeRanksLexicalMatchesAndBindsPaths(t *testing.T) {
 		t.Fatalf("lexical ranking did not prefer matched phrase and weight: %+v", got)
 	}
 	call := db.queries[0]
-	if strings.Contains(call.query, path) || !strings.Contains(call.query, "units.path IN (?)") {
+	if strings.Contains(call.query, path) || !strings.Contains(call.query, "units.path IN (?)") || !strings.Contains(call.query, "positionCaseInsensitiveUTF8") {
 		t.Fatalf("path was not represented by a fixed SQL fragment: %#v", call)
 	}
-	if len(call.args) != 5 || call.args[3] != path || call.args[4] != 500 {
+	if len(call.args) != 6 || call.args[3] != "needle" || call.args[4] != path || call.args[5] != 500 {
 		t.Fatalf("path or candidate cap was not bound: %#v", call.args)
+	}
+}
+
+func TestSearchCodePrefersSymbolAndPathMatchesOverFunctionBody(t *testing.T) {
+	db := newRecordingDB()
+	db.results = []driver.Rows{&sliceRows{rows: [][]any{
+		{"reconnect", "reconnect", "rabbitmq.Client.reconnect", "method", "go", ".go", "rabbitmq/client.go", uint32(1), uint32(20), "webhook publisher consumer handler", "rabbitmq reconnect webhook publisher consumer handler", "hash", float64(1)},
+		{"publish", "PublishWebhookDelivery", "rabbitmq.Client.PublishWebhookDelivery", "method", "go", ".go", "rabbitmq/client.go", uint32(30), uint32(32), "publish delivery", "rabbitmq publishwebhookdelivery publish delivery", "hash", float64(1)},
+	}}}
+	got, err := NewWithDB(db).SearchCode(context.Background(), "p", "webhook", "webhook rabbitmq publishers publisher publish consumers consumer consume", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "publish" {
+		t.Fatalf("ranked candidates = %+v", got)
 	}
 }
 
@@ -441,6 +457,16 @@ func TestLoadEmbeddingsUsesRequestedChunkHashes(t *testing.T) {
 	call := db.queries[len(db.queries)-1]
 	if !strings.Contains(call.query, "chunk_hash IN ?") || len(call.args) != 2 {
 		t.Fatalf("lookup call = %+v", call)
+	}
+}
+
+func TestLoadEmbeddingPendingOnlyIncludesMarkdown(t *testing.T) {
+	db := newRecordingDB()
+	if _, err := NewWithDB(db).LoadEmbeddingPending(context.Background(), "project"); err != nil {
+		t.Fatal(err)
+	}
+	if len(db.queries) != 1 || !strings.Contains(db.queries[0].query, "chunks.extension = '.md'") {
+		t.Fatalf("pending embeddings query = %q", db.queries[0].query)
 	}
 }
 

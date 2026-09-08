@@ -119,7 +119,7 @@ func defaults(root string) Config {
 			BaseURL: "http://localhost:11434", GenerationModel: "qwen3.6:35b-a3b-q4_K_M", EmbeddingModel: "qwen3-embedding:0.6b",
 			ContextTokens: 65536, SynthesisInputTokens: 12000, MaxOutputTokens: 900, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
 		},
-		Index:     Index{MaxFileBytes: 2097152},
+		Index:     Index{MaxFileBytes: 2097152, IncludeTests: true},
 		Retrieval: Retrieval{MaxTokens: 3500, GraphDepth: 2},
 	}
 }

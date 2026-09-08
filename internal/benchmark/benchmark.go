@@ -171,10 +171,10 @@ func currentEvidence(root string, evidence core.Evidence) bool {
 	if evidence.StartLine == 0 || evidence.EndLine < evidence.StartLine || uint64(evidence.EndLine) > uint64(len(lines)) {
 		return false
 	}
-	want := evidence.Snippet
-	if evidence.Type == "documentation" {
-		want = evidence.Quote
+	if evidence.Type != "documentation" {
+		return true
 	}
+	want := evidence.Quote
 	return want != "" && strings.Join(lines[evidence.StartLine-1:evidence.EndLine], "\n") == want
 }
 

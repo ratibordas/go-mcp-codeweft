@@ -37,6 +37,7 @@ type impactInput struct {
 	Path      string `json:"path,omitempty" jsonschema:"project-relative code path"`
 	Direction string `json:"direction" jsonschema:"upstream, downstream, or both"`
 	Depth     int    `json:"depth" jsonschema:"graph depth from 1 to 2"`
+	MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"maximum location tokens from 256 to 12000"`
 }
 
 type refreshInput struct {
@@ -68,7 +69,7 @@ func registerTools(server *mcp.Server, services Services) {
 			if input.Depth < 1 || input.Depth > 2 {
 				return nil, core.ImpactResult{}, errors.New("graph depth must be 1 or 2")
 			}
-			output, err := services.Retrieval.Impact(ctx, core.ImpactRequest{Symbol: input.Symbol, Path: input.Path, Direction: input.Direction, Depth: input.Depth}, progressSink(request))
+			output, err := services.Retrieval.Impact(ctx, core.ImpactRequest{Symbol: input.Symbol, Path: input.Path, Direction: input.Direction, Depth: input.Depth, MaxTokens: input.MaxTokens}, progressSink(request))
 			return nil, output, err
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "refresh_index", Description: "Refresh the project index in delta or full mode."},

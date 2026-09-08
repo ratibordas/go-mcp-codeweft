@@ -54,7 +54,7 @@ Codeweft must:
 
 1. **Freshness before recall.** A smaller current result is better than a larger stale result.
 2. **Deterministic retrieval before generation.** Exact identifiers, paths, full-text search, and graph traversal run before local-model query expansion.
-3. **Models summarize; Codeweft proves.** Ollama may select and summarize evidence IDs, but Codeweft reads final snippets and quotations from current source files.
+3. **Models summarize; Codeweft proves.** Ollama may select and summarize evidence IDs, but Codeweft verifies code locations and reads documentation quotations from current source files.
 4. **Incremental by default.** Git narrows the candidate set; a persistent manifest establishes truth.
 5. **Graceful degradation.** Full-text and graph retrieval remain useful without embeddings or synthesis.
 6. **Few dependencies.** Native Go and platform capabilities are preferred over orchestration frameworks and sidecars.
@@ -164,6 +164,7 @@ The project is distributed under the MIT License.
 | TypeScript | `.ts`, `.tsx`, `.d.ts` | Structural graph and full-text source |
 | JavaScript | `.js`, `.jsx`, `.mjs`, `.cjs` | Structural graph and full-text source |
 | Documentation | `.md` | Heading-aware chunks, full-text search, embeddings |
+| SQL | `.sql` | Line-aware full-text evidence without embeddings or structural parsing |
 | Resolution metadata | `tsconfig.json`, `jsconfig.json`, `package.json` | Module-resolution input, not evidence documents |
 
 Markdown is indexed wherever it appears under the root, including README files, ADRs, codebase documentation, and Obsidian vaults.
@@ -374,8 +375,7 @@ Code evidence:
   "symbol": "CustomerHandler.Create",
   "relation": "exact_symbol",
   "start_line": 42,
-  "end_line": 68,
-  "snippet": "..."
+  "end_line": 68
 }
 ```
 
@@ -395,7 +395,7 @@ Documentation evidence:
 }
 ```
 
-The local model never supplies `snippet` or `quote`. Codeweft extracts those fields after citation validation. A result that cannot fit the budget preserves the most relevant complete evidence records and reports truncation.
+The local model never supplies evidence text. Code evidence is returned as compact locations only. Codeweft extracts Markdown `quote` fields from the current file after citation validation. A result that cannot fit the budget preserves the most relevant complete evidence records and reports truncation.
 
 ## 19. MCP interface
 
@@ -415,9 +415,10 @@ Inputs:
 
 - exactly one of `symbol` or `path`;
 - `direction`: `upstream`, `downstream`, or `both`;
-- `depth`: integer from 1 to 2.
+- `depth`: integer from 1 to 2;
+- `max_tokens` positive integer, optional.
 
-Behavior: performs delta synchronization and deterministic graph traversal without an LLM call.
+Behavior: performs delta synchronization and deterministic graph traversal without an LLM call. It returns compact paths, symbols, relations, and line ranges under the requested output budget.
 
 ### `refresh_index`
 
