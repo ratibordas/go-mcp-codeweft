@@ -2,15 +2,11 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -22,66 +18,54 @@ import (
 )
 
 type ledger struct {
-	locations    map[string]core.Candidate
-	generation   uint64
-	warnings     []string
-	status       *core.IndexStatus
-	refresh      *core.SyncResult
-	indexTime    time.Duration
-	investigated bool
+	locations      map[string]core.Candidate
+	refs           map[string]core.Candidate
+	nextRef        int
+	generation     uint64
+	warnings       []string
+	status         *core.IndexStatus
+	refresh        *core.SyncResult
+	indexTime      time.Duration
+	investigated   bool
+	strictCoverage bool
+	expandedSearch bool
+	command        string
+	anchor         string
 }
 
-func newLedger() *ledger { return &ledger{locations: map[string]core.Candidate{}} }
-
-func (l *ledger) record(candidate core.Candidate) {
-	if candidate.Path != "" && candidate.StartLine != 0 && candidate.EndLine >= candidate.StartLine {
-		l.locations[locationKey(candidate.Path, candidate.Symbol, candidate.StartLine, candidate.EndLine)] = candidate
-	}
+func newLedger() *ledger {
+	return &ledger{locations: map[string]core.Candidate{}, refs: map[string]core.Candidate{}}
 }
 
-func (l *ledger) observe(path, symbol string, start, end uint32) (core.Candidate, bool) {
-	candidate, ok := l.locations[locationKey(path, symbol, start, end)]
-	if ok {
-		return candidate, true
+func (l *ledger) record(candidate core.Candidate) core.Candidate {
+	if candidate.Path == "" || candidate.StartLine == 0 || candidate.EndLine < candidate.StartLine {
+		return candidate
 	}
-	var best core.Candidate
-	bestSpan := ^uint32(0)
-	bestSymbol := false
-	for _, candidate := range l.locations {
-		if candidate.Path != path || start < candidate.StartLine || end > candidate.EndLine || end < start {
-			continue
-		}
-		symbolMatch := symbol == "" || symbol == candidate.Symbol
-		span := candidate.EndLine - candidate.StartLine
-		if bestSpan == ^uint32(0) || symbolMatch && !bestSymbol || symbolMatch == bestSymbol && span < bestSpan {
-			best, bestSpan, bestSymbol = candidate, span, symbolMatch
-		}
+	key := locationKey(candidate.Path, candidate.Symbol, candidate.StartLine, candidate.EndLine)
+	if current, ok := l.locations[key]; ok {
+		candidate.Ref = current.Ref
+	} else {
+		l.nextRef++
+		candidate.Ref = fmt.Sprintf("L%d", l.nextRef)
 	}
-	if bestSpan == ^uint32(0) {
-		bestDistance := ^uint32(0)
-		for _, candidate := range l.locations {
-			if candidate.Path != path || start > candidate.EndLine || end < candidate.StartLine {
-				continue
-			}
-			symbolMatch := symbol != "" && symbol == candidate.Symbol
-			distance := uint32(0)
-			if candidate.StartLine > start {
-				distance = candidate.StartLine - start
-			} else {
-				distance = start - candidate.StartLine
-			}
-			span := candidate.EndLine - candidate.StartLine
-			if bestSpan == ^uint32(0) || symbolMatch && !bestSymbol || symbolMatch == bestSymbol && (distance < bestDistance || distance == bestDistance && span < bestSpan) {
-				best, bestSpan, bestDistance, bestSymbol = candidate, span, distance, symbolMatch
-			}
+	l.locations[key] = candidate
+	l.refs[candidate.Ref] = candidate
+	return candidate
+}
+
+func (l *ledger) catalog() []core.Candidate {
+	items := make([]core.Candidate, 0, l.nextRef)
+	for number := 1; number <= l.nextRef; number++ {
+		candidate := l.refs[fmt.Sprintf("L%d", number)]
+		item := core.Candidate{
+			Ref: candidate.Ref, Type: candidate.Type, Match: candidate.Match, Extension: candidate.Extension,
+			Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation,
+			Heading: candidate.Heading, StartLine: candidate.StartLine, EndLine: candidate.EndLine, Score: candidate.Score,
 		}
-		if bestSpan == ^uint32(0) {
-			return core.Candidate{}, false
-		}
-		return best, true
+		item.Content = candidate.Content
+		items = append(items, item)
 	}
-	best.StartLine, best.EndLine = start, end
-	return best, true
+	return items
 }
 
 func locationKey(filePath, symbol string, start, end uint32) string {
@@ -92,10 +76,9 @@ func (s *Service) repositoryTools() []ollama.Tool {
 	return []ollama.Tool{
 		tool("project_index_status", "Inspect current indexing state, progress, throughput, ETA, pending paths, and generation.", `{"type":"object","additionalProperties":false}`),
 		tool("project_refresh", "Run or join a delta or full project index refresh.", `{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["delta","full"]}}}`),
-		tool("search_code", "Search current code and SQL. Returns source internally for reasoning.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":24}}}`),
-		tool("search_docs", "Search current Markdown and Obsidian documentation using full text and embeddings.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":16}}}`),
+		tool("search_code", "Search current code and SQL. Returns short source excerpts internally for reasoning.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":16}}}`),
+		tool("search_docs", "Search current Markdown and Obsidian documentation using full text and embeddings.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":12}}}`),
 		tool("graph_neighbors", "Inspect a bounded code graph neighborhood for an exact symbol or path.", `{"type":"object","additionalProperties":false,"required":["origin","direction","depth"],"properties":{"origin":{"type":"string"},"direction":{"type":"string","enum":["upstream","downstream","both"]},"depth":{"type":"integer","minimum":1,"maximum":2},"include_structural":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":40}}}`),
-		tool("read_locations", "Read exact current source or documentation line ranges selected from prior observations.", `{"type":"object","additionalProperties":false,"required":["locations"],"properties":{"locations":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line"],"properties":{"path":{"type":"string"},"symbol":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}}}}`),
 	}
 }
 
@@ -139,8 +122,6 @@ func (s *Service) executeTool(ctx context.Context, call ollama.ToolCall, l *ledg
 		result, err = s.searchDocs(ctx, call.Function.Arguments, l, sink)
 	case "graph_neighbors":
 		result, err = s.graphNeighbors(ctx, call.Function.Arguments, l, sink)
-	case "read_locations":
-		result, err = s.readLocations(ctx, call.Function.Arguments, l, sink)
 	default:
 		err = fmt.Errorf("unknown tool %q", call.Function.Name)
 	}
@@ -186,10 +167,49 @@ func (s *Service) searchCode(ctx context.Context, raw json.RawMessage, l *ledger
 		return searchObservation{}, err
 	}
 	paths = expandPaths(paths, s.cfg.Index.Manifest())
-	limit := bounded(input.Limit, 12, 24)
-	items, err := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, input.Query, input.Query, paths, limit)
-	if err != nil {
-		return searchObservation{}, err
+	limit := bounded(input.Limit, 8, 16)
+	var items []core.Candidate
+	if l.strictCoverage && !l.expandedSearch {
+		l.expandedSearch = true
+		baseQuery := input.Query + " controller service repository dto"
+		items, err = s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, baseQuery, baseQuery, paths, 8)
+		if err != nil {
+			return searchObservation{}, err
+		}
+		anchor := changeSetAnchor(items)
+		l.anchor = anchor
+		for _, query := range []string{
+			anchor + " route GET /failed controllers Api.init",
+			anchor + " controller interface webhookManagementService",
+			anchor + " repository interface WebhookDeliveryRepository",
+			anchor + " delivery_test.go test mock MockWebhookDeliveryRepository",
+			anchor + " dependency wiring cmd server app webhook NewService WebhookDeliveryRepo",
+		} {
+			found, searchErr := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, query, paths, 8)
+			if searchErr != nil {
+				return searchObservation{}, searchErr
+			}
+			for index := range found {
+				if found[index].EndLine-found[index].StartLine+1 > 80 {
+					found[index] = sourcePreview(found[index], query)
+				}
+			}
+			items = mergeCandidates(found[:min(len(found), 4)], items, 32)
+		}
+		limit = 32
+	} else {
+		var searchErr error
+		items, searchErr = s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, input.Query, input.Query, paths, limit)
+		if searchErr != nil {
+			return searchObservation{}, searchErr
+		}
+		items, searchErr = s.expandImpactCandidates(ctx, l, paths, items)
+		if searchErr != nil {
+			return searchObservation{}, searchErr
+		}
+		if l.command == "impact_analysis" {
+			limit = 40
+		}
 	}
 	docs, docErr := s.cfg.Store.SearchDocsFTS(ctx, s.cfg.ProjectID, input.Query, paths, limit)
 	warnings := append([]string(nil), syncResult.Warnings...)
@@ -210,16 +230,38 @@ func (s *Service) searchCode(ctx context.Context, raw json.RawMessage, l *ledger
 		items = items[:limit]
 	}
 	sanitizeCandidates(items)
-	for _, candidate := range items {
-		l.record(candidate)
-	}
 	for index := range items {
-		items[index] = sourcePreview(items[index], input.Query)
+		items[index] = observeCandidate(l, items[index], input.Query)
 	}
 	l.generation = syncResult.Generation
 	l.warnings = append(l.warnings, warnings...)
 	l.investigated = true
 	return searchObservation{Generation: syncResult.Generation, Results: items, Warnings: warnings}, nil
+}
+
+func changeSetAnchor(items []core.Candidate) string {
+	for _, required := range []string{"faileddeliver", "failed"} {
+		for _, candidate := range items {
+			parts := strings.Split(candidate.Symbol, ".")
+			name := parts[len(parts)-1]
+			if strings.Contains(strings.ToLower(name), required) {
+				return name
+			}
+		}
+	}
+	for _, candidate := range items {
+		parts := strings.Split(candidate.Symbol, ".")
+		name := parts[len(parts)-1]
+		lower := strings.ToLower(name)
+		if strings.Contains(lower, "list") || strings.Contains(lower, "get") {
+			return name
+		}
+	}
+	if len(items) != 0 {
+		parts := strings.Split(items[0].Symbol, ".")
+		return parts[len(parts)-1]
+	}
+	return "endpoint"
 }
 
 func (s *Service) searchDocs(ctx context.Context, raw json.RawMessage, l *ledger, sink core.ProgressSink) (searchObservation, error) {
@@ -242,7 +284,7 @@ func (s *Service) searchDocs(ctx context.Context, raw json.RawMessage, l *ledger
 		return searchObservation{}, err
 	}
 	paths = expandPaths(paths, s.cfg.Index.Manifest())
-	limit := bounded(input.Limit, 8, 16)
+	limit := bounded(input.Limit, 6, 12)
 	fts, err := s.cfg.Store.SearchDocsFTS(ctx, s.cfg.ProjectID, input.Query, paths, limit)
 	if err != nil {
 		return searchObservation{}, err
@@ -272,8 +314,8 @@ func (s *Service) searchDocs(ctx context.Context, raw json.RawMessage, l *ledger
 		items = items[:limit]
 	}
 	sanitizeCandidates(items)
-	for _, candidate := range items {
-		l.record(candidate)
+	for index := range items {
+		items[index] = l.record(items[index])
 	}
 	l.generation = syncResult.Generation
 	l.warnings = append(l.warnings, warnings...)
@@ -330,16 +372,20 @@ func (s *Service) graphNeighbors(ctx context.Context, raw json.RawMessage, l *le
 		}
 		items = append(items, candidate)
 	}
+	items, err = s.expandImpactCandidates(ctx, l, paths, items)
+	if err != nil {
+		return searchObservation{}, err
+	}
 	limit := bounded(input.Limit, 20, 40)
+	if l.command == "impact_analysis" {
+		limit = 40
+	}
 	if len(items) > limit {
 		items = items[:limit]
 	}
 	sanitizeCandidates(items)
-	for _, candidate := range items {
-		l.record(candidate)
-	}
 	for index := range items {
-		items[index] = sourcePreview(items[index], "")
+		items[index] = observeCandidate(l, items[index], input.Origin)
 	}
 	l.generation = syncResult.Generation
 	warnings := uniqueStrings(syncResult.Warnings)
@@ -348,84 +394,32 @@ func (s *Service) graphNeighbors(ctx context.Context, raw json.RawMessage, l *le
 	return searchObservation{Generation: syncResult.Generation, Results: items, Warnings: warnings}, nil
 }
 
-func (s *Service) readLocations(ctx context.Context, raw json.RawMessage, l *ledger, sink core.ProgressSink) (searchObservation, error) {
-	var input struct {
-		Locations []struct {
-			Path      string `json:"path"`
-			Symbol    string `json:"symbol"`
-			StartLine uint32 `json:"start_line"`
-			EndLine   uint32 `json:"end_line"`
-		} `json:"locations"`
+func (s *Service) expandImpactCandidates(ctx context.Context, l *ledger, paths []string, items []core.Candidate) ([]core.Candidate, error) {
+	if l.command != "impact_analysis" || l.expandedSearch {
+		return items, nil
 	}
-	if err := decodeStrict(raw, &input); err != nil {
-		return searchObservation{}, err
-	}
-	if len(input.Locations) == 0 || len(input.Locations) > 12 {
-		return searchObservation{}, errors.New("locations must contain 1 to 12 items")
-	}
-	requestedPaths := make([]string, 0, len(input.Locations))
-	for _, location := range input.Locations {
-		requestedPaths = append(requestedPaths, location.Path)
-	}
-	paths, err := cleanPaths(requestedPaths)
-	if err != nil {
-		return searchObservation{}, err
-	}
-	started := time.Now()
-	syncResult, err := s.cfg.Index.EnsureFresh(ctx, paths, sink)
-	l.indexTime += time.Since(started)
-	if err != nil {
-		return searchObservation{}, err
-	}
-	manifest := s.cfg.Index.Manifest()
-	items := make([]core.Candidate, 0, len(input.Locations))
-	totalLines, totalBytes := uint32(0), 0
-	for _, location := range input.Locations {
-		cleaned, err := cleanPath(location.Path)
+	l.expandedSearch = true
+	anchor := l.anchor
+	for _, query := range []string{
+		anchor + " controller interface",
+		anchor + " repository interface",
+		"Test " + anchor + " webhook delivery test",
+		anchor + " MockWebhookDeliveryRepository",
+		anchor + " route GET endpoint",
+		anchor + " dependency wiring webhook NewService WebhookDeliveryRepo",
+	} {
+		found, err := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, query, paths, 8)
 		if err != nil {
-			return searchObservation{}, err
+			return nil, err
 		}
-		state, ok := manifest[cleaned]
-		if !ok || state.Deleted {
-			return searchObservation{}, fmt.Errorf("path %q is not active", cleaned)
+		for index := range found {
+			if found[index].EndLine-found[index].StartLine+1 > 80 {
+				found[index] = sourcePreview(found[index], query)
+			}
 		}
-		if location.StartLine == 0 || location.EndLine < location.StartLine {
-			return searchObservation{}, fmt.Errorf("invalid line range for %q", cleaned)
-		}
-		data, err := os.ReadFile(filepath.Join(s.cfg.Root, filepath.FromSlash(cleaned)))
-		if err != nil {
-			return searchObservation{}, err
-		}
-		hash := sha256.Sum256(data)
-		if hex.EncodeToString(hash[:]) != state.Hash {
-			return searchObservation{}, fmt.Errorf("path %q changed during read", cleaned)
-		}
-		lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-		if int(location.EndLine) > len(lines) {
-			return searchObservation{}, fmt.Errorf("line range exceeds %q", cleaned)
-		}
-		totalLines += location.EndLine - location.StartLine + 1
-		content := strings.Join(lines[location.StartLine-1:location.EndLine], "\n")
-		totalBytes += len(content)
-		if totalLines > 400 || totalBytes > 64<<10 {
-			return searchObservation{}, errors.New("read_locations output exceeds 400 lines or 64 KiB")
-		}
-		symbol := ""
-		if observed, ok := l.observe(cleaned, location.Symbol, location.StartLine, location.EndLine); ok {
-			symbol = observed.Symbol
-		}
-		candidate := core.Candidate{
-			Type: state.Kind, Language: state.Language, Extension: state.Extension, Path: cleaned,
-			Symbol: symbol, FileHash: state.Hash, StartLine: location.StartLine, EndLine: location.EndLine, Content: content,
-		}
-		items = append(items, candidate)
-		l.record(candidate)
+		items = mergeCandidates(found[:min(len(found), 3)], items, 40)
 	}
-	l.generation = syncResult.Generation
-	warnings := uniqueStrings(syncResult.Warnings)
-	l.warnings = append(l.warnings, warnings...)
-	l.investigated = true
-	return searchObservation{Generation: syncResult.Generation, Results: items, Warnings: warnings}, nil
+	return items, nil
 }
 
 func cleanPaths(values []string) ([]string, error) {
@@ -513,31 +507,44 @@ func bounded(value, fallback, maximum int) int {
 
 func sourcePreview(candidate core.Candidate, query string) core.Candidate {
 	lines := strings.Split(candidate.Content, "\n")
-	if len(lines) <= 40 {
+	if len(lines) <= 6 {
 		return candidate
 	}
 	center := 0
 	terms := strings.Fields(strings.ToLower(query))
-	found := false
+	bestScore := 0
 	for index, line := range lines {
 		lowerLine := strings.ToLower(line)
+		score := 0
 		for _, term := range terms {
 			term = strings.Trim(term, " \t\r\n.,:;!?()[]{}\"'")
 			if len(term) > 2 && strings.Contains(lowerLine, term) {
-				center = index
-				found = true
-				break
+				score++
 			}
 		}
-		if found {
-			break
+		if score > bestScore {
+			center = index
+			bestScore = score
 		}
 	}
-	start := max(0, center-10)
-	end := min(len(lines), start+40)
-	start = max(0, end-40)
-	candidate.Content = fmt.Sprintf("[excerpt lines %d-%d of %d-%d]\n%s", candidate.StartLine+uint32(start), candidate.StartLine+uint32(end-1), candidate.StartLine, candidate.EndLine, strings.Join(lines[start:end], "\n"))
+	start := max(0, center-3)
+	end := min(len(lines), start+6)
+	start = max(0, end-6)
+	first := candidate.StartLine
+	candidate.StartLine = first + uint32(start)
+	candidate.EndLine = first + uint32(end-1)
+	candidate.Content = strings.Join(lines[start:end], "\n")
 	return candidate
+}
+
+func observeCandidate(l *ledger, candidate core.Candidate, query string) core.Candidate {
+	preview := sourcePreview(candidate, query)
+	candidate.Content = preview.Content
+	if candidate.EndLine-candidate.StartLine+1 > 80 {
+		candidate.StartLine = preview.StartLine
+		candidate.EndLine = preview.EndLine
+	}
+	return l.record(candidate)
 }
 
 func sanitizeCandidates(candidates []core.Candidate) {

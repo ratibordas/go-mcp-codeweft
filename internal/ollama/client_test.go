@@ -185,6 +185,29 @@ func TestChatUsesNativeToolCalling(t *testing.T) {
 	}
 }
 
+func TestChatSendsSchemaFormat(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]any{"role": "assistant", "content": `{"refs":["L1"]}`}})
+	}))
+	defer srv.Close()
+
+	schema := json.RawMessage(`{"type":"object","properties":{"refs":{"type":"array"}}}`)
+	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "select"}}, Format: schema,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	format, ok := body["format"].(map[string]any)
+	if !ok || format["type"] != "object" || response.Message.Content != `{"refs":["L1"]}` {
+		t.Fatalf("body=%#v response=%+v", body, response)
+	}
+}
+
 func TestRequestsRespectHTTPTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)

@@ -123,7 +123,7 @@ func fakeOllama(t *testing.T) *httptest.Server {
 			}
 			candidate := observation.Results[0]
 			arguments := map[string]any{
-				"evidence": []any{map[string]any{"path": candidate.Path, "start_line": candidate.StartLine, "end_line": candidate.EndLine, "quote": "Use POST /v2/customers."}},
+				"locations": []any{map[string]any{"ref": candidate.Ref, "quote": "Use POST /v2/customers."}},
 			}
 			toolCall := map[string]any{"type": "function", "function": map[string]any{"name": "submit_result", "arguments": arguments}}
 			_ = json.NewEncoder(writer).Encode(map[string]any{"message": map[string]any{"role": "assistant", "tool_calls": []any{toolCall}}})

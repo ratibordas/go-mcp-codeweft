@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
-const codeSearchPool = 500
+const codeSearchPool = 5000
 
 const activeFilesCTE = `WITH active_files AS (
     SELECT project_id, path,
@@ -71,13 +72,38 @@ func (s *Store) SearchCode(ctx context.Context, projectID, filterQuery, rankQuer
 			candidate.Symbol = name
 		}
 		candidate.Score = lexicalScore(rankQuery, searchText, candidate.Weight) +
-			3*lexicalScore(rankQuery, candidate.Path+" "+candidate.Symbol, candidate.Weight)
+			3*lexicalScore(rankQuery, candidate.Path+" "+candidate.Symbol, candidate.Weight) +
+			intentBoost(rankQuery, candidate.Path, candidate.Symbol)
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("search code: %w", err)
 	}
 	return rankLexical(candidates, limit), nil
+}
+
+func intentBoost(query, filePath, symbol string) float64 {
+	query = normalizeSearchText(query)
+	filePath = normalizeSearchText(filePath)
+	symbol = normalizeSearchText(symbol)
+	boost := 0.0
+	if strings.Contains(query, "test") && strings.Contains(filePath, "test go") {
+		boost += 12
+	}
+	if strings.Contains(query, "mock") && (strings.Contains(filePath, " mocks ") || strings.Contains(filePath, "mock ")) {
+		boost += 10
+	}
+	if strings.Contains(query, "wiring") || strings.Contains(query, "dependency") || strings.Contains(query, "constructor") {
+		if strings.Contains(filePath, "cmd ") || strings.HasSuffix(filePath, " app go") || strings.HasSuffix(filePath, " main go") {
+			boost += 12
+		}
+	}
+	if strings.Contains(query, "route") || strings.Contains(query, "endpoint") {
+		if strings.Contains(symbol, "register routes") || strings.HasSuffix(symbol, " init") {
+			boost += 8
+		}
+	}
+	return boost
 }
 
 func (s *Store) SearchDocsFTS(ctx context.Context, projectID, query string, paths []string, limit int) ([]core.Candidate, error) {
@@ -237,7 +263,26 @@ func pathPredicate(alias string, paths []string) (string, []any) {
 }
 
 func normalizeSearchText(value string) string {
-	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+	runes := []rune(value)
+	var normalized strings.Builder
+	for index, current := range runes {
+		if !unicode.IsLetter(current) && !unicode.IsDigit(current) {
+			normalized.WriteByte(' ')
+			continue
+		}
+		if index > 0 && unicode.IsUpper(current) {
+			previous := runes[index-1]
+			var next rune
+			if index+1 < len(runes) {
+				next = runes[index+1]
+			}
+			if unicode.IsLower(previous) || unicode.IsDigit(previous) || unicode.IsUpper(previous) && unicode.IsLower(next) {
+				normalized.WriteByte(' ')
+			}
+		}
+		normalized.WriteRune(unicode.ToLower(current))
+	}
+	return strings.Join(strings.Fields(normalized.String()), " ")
 }
 
 func lexicalScore(query, text string, weight float64) float64 {

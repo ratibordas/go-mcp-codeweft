@@ -21,7 +21,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 )
 
-const parserVersion = "1"
+const parserVersion = "2"
 
 type Request struct {
 	Root       string

@@ -1,6 +1,6 @@
 # Codeweft
 
-Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. Every MCP command is handled by a local Ollama model. The model chooses bounded code search, documentation search, graph traversal, exact reads, and incremental indexing tools, then returns a validated result to Codex or Claude.
+Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. Every MCP command is handled by a local Ollama model. The model chooses bounded code search, documentation search, graph traversal, and incremental indexing tools, then returns a validated result to Codex or Claude.
 
 ## Prerequisites
 
@@ -65,7 +65,9 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 - `refresh_index`: ask the local model to control and verify a delta or full refresh.
 - `index_status`: ask the local model to inspect generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
 
-All commands use the same model-owned loop. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, `graph_neighbors`, and `read_locations` internally. Graph rows and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Codeweft accepts a final result only when every returned location was observed through those tools and still matches the active file hash. The server normalizes the summary to the exact number of validated locations, so model prose cannot disagree with the evidence list.
+All commands use the same model-owned loop: up to three investigation turns followed by one schema-constrained final turn. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, and `graph_neighbors` internally. Graph rows, short search excerpts, and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Consumed source excerpts are removed from later model turns while their location metadata and short server-issued refs remain available. The model submits only those refs; Codeweft resolves them to paths, symbols, relations, and line ranges that still match the active file hash. Unknown or stale refs are omitted with a warning instead of discarding the verified subset. Complete endpoint change sets and impact searches receive bounded category-specific expansions after the model chooses repository search or graph traversal. Final validation removes structural noise and may replace an invalid selection only with a high-confidence location already observed by the model. The server creates the summary from validated locations, so model prose cannot disagree with the evidence list.
+
+Search and impact timing includes `model_turns`, `prompt_tokens`, and `output_tokens`. These are Ollama's local-model counters and do not represent vendor-model usage.
 
 ## Using Codeweft from an agent
 
@@ -118,7 +120,7 @@ Before returning evidence, Codeweft reads the current file again and verifies bo
 ## Degraded behavior
 
 - Missing or unreachable generation model: the MCP command fails; there is no deterministic semantic fallback.
-- Missing embeddings or vector search: the local model can still use code, SQL, and Markdown full-text search, exact reads, and graph traversal.
+- Missing embeddings or vector search: the local model can still use code, SQL, Markdown full-text search, and graph traversal.
 - Parser or mid-index file change: the affected path is reported as pending or contributes no stale structural rows.
 - Incomplete graph resolution: conservative results and warnings; direct file inspection remains the fallback.
 
@@ -128,7 +130,7 @@ Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`
 
 ## Exclusions
 
-Secrets, common dependency/build/cache directories, generated Go, minified assets, binary files, and files above the configured limit are excluded. Tests are indexed by default and can be disabled with `index.include_tests: false`. Exact path, directory-name, and filename exclusions are configurable. Codeweft does not run tests, generators, builds, package downloads, or project binaries while indexing.
+Secrets, common dependency/build/cache directories, generated Go other than generated mocks, minified assets, binary files, and files above the configured limit are excluded. Generated mocks remain searchable because interface changes frequently require regenerating them. Tests are indexed by default and can be disabled with `index.include_tests: false`. Exact path, directory-name, and filename exclusions are configurable. Expected policy exclusions are not index warnings. Codeweft does not run tests, generators, builds, package downloads, or project binaries while indexing.
 
 ## Benchmarking
 

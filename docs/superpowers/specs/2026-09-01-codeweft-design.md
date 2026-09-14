@@ -44,7 +44,7 @@ Codeweft must:
 - A web UI, authentication, multi-user tenancy, or hosted service.
 - Streamable HTTP MCP transport.
 - Executing project code, tests, package installation, or arbitrary shell commands.
-- Indexing `node_modules`, vendored dependencies, generated output, binaries, source maps, SQL, MDX, Obsidian Canvas, or attachments.
+- Indexing `node_modules`, vendored dependencies, generated output other than mocks, binaries, source maps, SQL, MDX, Obsidian Canvas, or attachments.
 - Modeling every variable reference or resolving every dynamic-language call.
 - Embedding source-code chunks in the MVP.
 - Replacing exact evidence with unverified model-generated text.
@@ -175,7 +175,7 @@ Codeweft excludes:
 
 - `.git`, `node_modules`, `vendor`, cache directories, IDE metadata, build output, coverage output, minified bundles, and source maps.
 - Binary files, oversized files, secrets, credential files, private keys, and environment files.
-- Generated Go files detected by standard generated-code headers.
+- Generated Go files detected by standard generated-code headers, except generated mocks needed for change-impact discovery.
 - Paths ignored by Git, unless explicitly included by project configuration.
 
 Tests receive a lower retrieval weight in the general policy. `.d.ts` files also receive a lower weight. Repository-local instructions may tighten the policy. The `crm-api` benchmark excludes tests, mocks, generated Swagger artifacts, and documentation in accordance with that repository's agent instructions; neutral Markdown fixtures test the documentation pipeline separately.

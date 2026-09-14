@@ -192,7 +192,9 @@ func compactIndexWarnings(warnings []string) []string {
 	if len(warnings) <= 8 {
 		return append([]string(nil), warnings...)
 	}
-	return []string{fmt.Sprintf("%d index warnings; see index_status", len(warnings))}
+	warnings = append([]string(nil), warnings...)
+	sort.Strings(warnings)
+	return append(warnings[:7], fmt.Sprintf("%d additional index warnings omitted", len(warnings)-7))
 }
 
 func expandPathScopes(scopes []string, manifest map[string]core.FileState) []string {

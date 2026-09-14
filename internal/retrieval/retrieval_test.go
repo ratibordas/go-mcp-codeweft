@@ -170,7 +170,8 @@ func TestRetrieveCompactsIndexWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(result.Warnings, []string{"80 index warnings; see index_status"}) {
+	want := []string{"73 additional index warnings omitted", "excluded-000", "excluded-001", "excluded-002", "excluded-003", "excluded-004", "excluded-005", "excluded-006"}
+	if !reflect.DeepEqual(result.Warnings, want) {
 		t.Fatalf("warnings = %q", result.Warnings)
 	}
 }
@@ -314,7 +315,8 @@ func TestImpactCompactsIndexWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(result.Warnings, []string{"80 index warnings; see index_status"}) {
+	want := []string{"excluded-000", "excluded-001", "excluded-002", "excluded-003", "excluded-004", "excluded-005", "excluded-006", "73 additional index warnings omitted"}
+	if !reflect.DeepEqual(result.Warnings, want) {
 		t.Fatalf("warnings = %q", result.Warnings)
 	}
 }

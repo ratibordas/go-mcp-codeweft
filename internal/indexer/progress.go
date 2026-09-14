@@ -149,6 +149,9 @@ func (t *Tracker) finish(generation uint64, degraded bool, err error) {
 		} else {
 			t.status.State = "ready"
 		}
+		t.status.Phase = "complete"
+		t.status.Progress.Phase = "complete"
+		t.status.Progress.ETA = 0
 	}
 	t.mu.Unlock()
 }

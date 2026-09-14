@@ -27,7 +27,7 @@ func TestSyncEmitsEveryPhaseInOrder(t *testing.T) {
 	_, err := idx.Sync(context.Background(), indexer.Delta, func(_ context.Context, progress core.Progress) {
 		if len(phases) == 0 || phases[len(phases)-1] != progress.Phase {
 			phases = append(phases, progress.Phase)
-			if progress.Phase == "persist" {
+			if progress.Phase == "complete" {
 				close(completed)
 			}
 		}
@@ -40,7 +40,7 @@ func TestSyncEmitsEveryPhaseInOrder(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("progress sink did not receive terminal phase")
 	}
-	want := []string{"scan", "parse", "graph", "embed", "persist"}
+	want := []string{"scan", "parse", "graph", "embed", "persist", "complete"}
 	if !slices.Equal(phases, want) {
 		t.Fatalf("phases = %v, want %v", phases, want)
 	}

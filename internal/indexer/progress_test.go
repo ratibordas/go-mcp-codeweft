@@ -30,3 +30,15 @@ func TestStatusReturnsDefensiveCopies(t *testing.T) {
 		t.Fatalf("tracker leaked mutable state: %+v", second)
 	}
 }
+
+func TestFinishedStatusUsesCompletePhase(t *testing.T) {
+	tracker := newTracker(time.Now, nil)
+	tracker.begin(3)
+	tracker.phase("scan", 0)
+	tracker.finish(3, false, nil)
+
+	status := tracker.statusSnapshot()
+	if status.State != "ready" || status.Phase != "complete" || status.Progress.Phase != "complete" {
+		t.Fatalf("finished status = %+v", status)
+	}
+}

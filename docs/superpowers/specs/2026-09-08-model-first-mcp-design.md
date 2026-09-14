@@ -7,7 +7,7 @@
 
 ## Summary
 
-Every Codeweft MCP tool is an instruction to the local Ollama model. The model owns the workflow: it decides whether to refresh the index, search code, search documentation, inspect graph neighborhoods, or read exact source locations. Codeweft executes those bounded internal tools, feeds their results back to the model, validates the model's structured final answer, and returns it to Codex or Claude.
+Every Codeweft MCP tool is an instruction to the local Ollama model. The model owns the workflow: it decides whether to refresh the index, search code, search documentation, or inspect graph neighborhoods. Codeweft executes those bounded internal tools, feeds their results back to the model, validates the model's structured final answer, and returns it to Codex or Claude.
 
 The code graph, full-text indexes, and documentation embeddings are context-reduction mechanisms for the local model. They are not final-answer generators.
 
@@ -71,7 +71,7 @@ bounded internal repository tools
       | compact observations
       +---------------------> Ollama /api/chat
                                   |
-                                  | submit_result
+                                  | refs-only final JSON
                                   v
                          validation and budgeting
                                   |
@@ -92,13 +92,13 @@ For every MCP request:
 3. Send the conversation and the allowed internal tools to Ollama.
 4. Execute every valid tool call returned by the model.
 5. Append compact tool observations to the conversation.
-6. Repeat until the model calls the command-specific `submit_result` tool.
+6. Repeat until the model submits early through `submit_result` or reaches the schema-constrained final turn.
 7. Validate and budget the submitted result.
 8. Return the validated result through MCP.
 
-The default maximum is eight Ollama turns per MCP request. Repeated identical tool calls are rejected. The request context controls cancellation and the existing ten-minute HTTP timeout remains the outer bound.
+The default maximum is four Ollama turns per MCP request: three investigation turns and one schema-constrained final turn. Repeated identical tool calls are rejected. The request context controls cancellation and the existing ten-minute HTTP timeout remains the outer bound.
 
-Returning plain assistant text is not completion. If the model returns text without tool calls, Codeweft adds one corrective message requiring `submit_result`. A second invalid completion fails the MCP call with a concise orchestration error.
+Returning plain assistant text during investigation is not completion. If the model returns text without tool calls, Codeweft adds one corrective message requiring tool use. The final turn accepts only command-specific JSON.
 
 ## Internal Tools
 
@@ -126,25 +126,19 @@ The tool uses embeddings when available and reports vector-search degradation in
 
 Returns a bounded code-graph neighborhood for an exact symbol or path. Inputs are origin, direction, depth of one or two, optional relation filters, and a bounded limit. Results contain concrete symbols and their relationships. File nodes, package nodes, `contains`, and `imports` are omitted unless explicitly requested by the model.
 
-### `read_locations`
+### `submit_result` and final JSON
 
-Reads exact project-relative locations selected by the model. Each request contains a path and line range. Codeweft checks the root boundary, active file hash, range validity, file size policy, and current content hash before returning text.
-
-This tool lets the model inspect a specific function or documentation passage without requesting a broader search again.
-
-### `submit_result`
-
-This is the only successful terminal action. Its parameter schema is replaced per external MCP command with that command's exact result schema. It is not executed against the repository; it hands the candidate final response to the validator.
+Search and graph observations assign short refs such as `L1` to exact locations. The model may submit them early through `submit_result`; otherwise the fourth turn returns the same command-specific schema through Ollama's JSON format. The schema accepts only those refs, plus exact quotes for Markdown evidence. The server resolves refs to verified paths, symbols, relations, and ranges; the model never reproduces coordinates or source in the final result.
 
 ## Command Contexts
 
 ### `search_context`
 
-The model is instructed to find the smallest sufficient set of current locations that answers the user's question. It may combine code search, documentation search, graph traversal, and exact reads. Code evidence contains metadata only. Markdown evidence may contain exact quotes.
+The model is instructed to find the smallest sufficient set of current locations that answers the user's question. It may combine code search, documentation search, and graph traversal. Code evidence contains metadata only. Markdown evidence may contain exact quotes.
 
 ### `impact_analysis`
 
-The model is instructed to investigate likely change impact rather than return a raw graph traversal. It starts from the requested symbol or path, chooses graph directions and supporting searches within the caller's maximum depth, reads ambiguous locations, and submits concrete affected symbols with short relationship labels.
+The model is instructed to investigate likely change impact rather than return a raw graph traversal. It starts from the requested symbol or path, chooses graph directions and supporting searches within the caller's maximum depth, and submits refs for concrete affected symbols with short relationship labels.
 
 ### `refresh_index`
 
@@ -158,10 +152,10 @@ The model receives the status-reporting contract. It calls `project_index_status
 
 The model controls which repository capability to use, but freshness remains a service invariant.
 
-- `search_code`, `search_docs`, `graph_neighbors`, and `read_locations` call the freshness coordinator before returning data.
+- `search_code`, `search_docs`, and `graph_neighbors` call the freshness coordinator before returning data.
 - Tool observations include their active generation.
 - A request records every generation observed by the model.
-- `submit_result` is rejected if its evidence refers to an older generation or if relevant paths remain pending.
+- A final result is rejected if its evidence refers to an older generation or if relevant paths remain pending.
 - Exact code and documentation locations are checked against the current filesystem before the MCP response is returned.
 
 This prevents a model decision from weakening the existing stale-data guarantees.
@@ -171,13 +165,13 @@ This prevents a model decision from weakening the existing stale-data guarantees
 The local model has a 65,536-token context, but internal observations use a smaller working budget.
 
 - Search and graph tools have strict item limits.
-- Source reads are line-bounded and size-bounded.
+- Search excerpts are line-bounded and size-bounded.
 - Tool observations are compact JSON.
-- Older observations remain in the conversation because later model decisions may depend on them.
+- Consumed source excerpts are removed from later turns while refs and location metadata remain available.
 - Before each Ollama call, Codeweft estimates the conversation size and fails clearly if the configured context cannot hold another observation.
 - The external `max_tokens` limits the submitted MCP result, not the model's internal investigation budget.
 
-No automatic summarization layer is added in the first version. The model can request narrower searches when a tool observation is too broad.
+No automatic summarization layer is added. The model can request narrower searches when an observation is too broad.
 
 ## Output Validation
 
@@ -191,7 +185,7 @@ Codeweft treats model output as untrusted.
 - Unknown fields and malformed result shapes are rejected.
 - Token budgets remove complete trailing records; records are never cut in the middle.
 
-The validator may normalize ordering and identifiers but does not invent missing evidence on the model's behalf.
+The validator may normalize ordering, identifiers, and invalid category selections using only high-confidence locations already present in the model's observed catalog. It never invents a path, symbol, range, or source location.
 
 ## Failure Behavior
 
@@ -202,7 +196,7 @@ The validator may normalize ordering and identifiers but does not invent missing
 - Indexing degraded: expose pending paths and warnings to the model; reject freshness-dependent final results when relevant files are pending.
 - Embeddings unavailable: `search_docs` reports the degradation and retains full-text results.
 - Turn limit reached: fail with the number of completed turns and last tool name.
-- Invalid `submit_result`: return validation details to the model once; a second invalid submission fails the MCP call.
+- Invalid final JSON or incomplete observed coverage: fail validation without starting an unbounded correction loop.
 - Cancellation: stop the active Ollama request and repository operation immediately.
 
 ## Observability
@@ -213,17 +207,17 @@ Each result retains timing and budget information. Agent execution additionally 
 - internal tool calls by name;
 - tool duration;
 - model prompt and completion token counts when Ollama supplies them;
-- final validation retries;
+- final validation outcome;
 - total elapsed time.
 
-MCP progress messages report the active stage, such as model planning, indexing, code search, documentation search, graph traversal, exact reads, and final validation. Prompts, source content, and documentation text are not logged by default.
+MCP progress messages report the active stage, such as model planning, indexing, code search, documentation search, graph traversal, and final validation. Prompts, source content, and documentation text are not logged by default.
 
 ## Security Boundaries
 
 - The model receives no shell, process, network, Git mutation, or arbitrary SQL tool.
 - Internal tools use parameterized ClickHouse queries.
 - Requested paths pass the existing root and exclusion checks.
-- Secret and ignored-file policies apply to searches and exact reads.
+- Secret and ignored-file policies apply to all indexed search excerpts.
 - Model tool arguments are validated before execution.
 - The project root cannot be changed by a model call.
 
@@ -243,7 +237,7 @@ The current index schema and existing indexed data remain valid. No ClickHouse m
 - Ollama client tests cover chat messages, tool definitions, tool calls, tool results, cancellation, and malformed responses.
 - Agent-loop tests cover zero, one, multiple, malformed, repeated, and over-limit tool-call sequences.
 - Each internal tool has direct tests for validation, freshness, bounded output, and project isolation.
-- Command tests verify distinct prompts and `submit_result` schemas for all four MCP tools.
+- Command tests verify distinct prompts and final schemas for all four MCP tools.
 - Validator tests reject invented paths, stale ranges, altered documentation quotes, and fabricated index status.
 - MCP integration tests prove that every external tool causes at least one Ollama chat request.
 - Real-project acceptance tests verify that webhook context and impact require model-selected searches and produce compact, current results.
@@ -254,7 +248,7 @@ The current index schema and existing indexed data remain valid. No ClickHouse m
 - The model can invoke multiple internal tools and use their observations in later turns.
 - `impact_analysis` uses the model agent and is not a direct graph response.
 - Graph and embeddings are accessible only as bounded internal context tools.
-- The only successful completion path is a valid command-specific `submit_result` call.
+- The only successful completion paths are a valid command-specific `submit_result` call or valid schema-constrained final JSON.
 - No successful result contains unverified paths, ranges, symbols, quotes, generation data, or index status.
 - No deterministic fallback returns a successful semantic result when Ollama is unavailable.
 - Existing incremental indexing, progress, ETA, security, and single-project constraints remain intact.

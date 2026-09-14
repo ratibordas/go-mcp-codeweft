@@ -8,7 +8,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
-const ParserVersion = "1"
+const ParserVersion = "2"
 
 type ChangePlan struct {
 	Changed    []File

@@ -169,8 +169,8 @@ func TestWriteDerivedWritesAllDerivedTables(t *testing.T) {
 			t.Fatalf("project id not inherited from file: %#v", batch.rows[0])
 		}
 	}
-	if !strings.Contains(db.batches[0].rows[0][11].(string), "a.go") ||
-		!strings.Contains(db.batches[2].rows[0][8].(string), "readme.md") {
+	if !strings.Contains(db.batches[0].rows[0][11].(string), "a go") ||
+		!strings.Contains(db.batches[2].rows[0][8].(string), "readme md") {
 		t.Fatal("search text does not include the source path")
 	}
 	if db.containsInsert("files") {
@@ -347,7 +347,7 @@ func TestSearchCodeRanksLexicalMatchesAndBindsPaths(t *testing.T) {
 	if strings.Contains(call.query, path) || !strings.Contains(call.query, "units.path IN (?)") || !strings.Contains(call.query, "positionCaseInsensitiveUTF8") {
 		t.Fatalf("path was not represented by a fixed SQL fragment: %#v", call)
 	}
-	if len(call.args) != 6 || call.args[3] != "needle" || call.args[4] != path || call.args[5] != 500 {
+	if len(call.args) != 6 || call.args[3] != "needle" || call.args[4] != path || call.args[5] != 5000 {
 		t.Fatalf("path or candidate cap was not bound: %#v", call.args)
 	}
 }
@@ -364,6 +364,26 @@ func TestSearchCodePrefersSymbolAndPathMatchesOverFunctionBody(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].ID != "publish" {
 		t.Fatalf("ranked candidates = %+v", got)
+	}
+}
+
+func TestNormalizeSearchTextSplitsIdentifiersAndPaths(t *testing.T) {
+	got := normalizeSearchText("WebhookDeliveryStatusSuccess cmd/server/app.go webhook.NewService")
+	want := "webhook delivery status success cmd server app go webhook new service"
+	if got != want {
+		t.Fatalf("normalized text = %q, want %q", got, want)
+	}
+}
+
+func TestIntentBoostFavorsRequestedLocationKinds(t *testing.T) {
+	if got := intentBoost("find tests", "internal/service/delivery_test.go", "webhook.TestDelivery"); got != 12 {
+		t.Fatalf("test boost = %v", got)
+	}
+	if got := intentBoost("find generated mock", "internal/domain/mocks/mock_Repository.go", "mocks.MockRepository"); got != 10 {
+		t.Fatalf("mock boost = %v", got)
+	}
+	if got := intentBoost("dependency wiring", "cmd/server/app/app.go", "app.New"); got != 12 {
+		t.Fatalf("wiring boost = %v", got)
 	}
 }
 

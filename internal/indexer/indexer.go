@@ -1164,9 +1164,13 @@ func (i *Indexer) writeFailedRun(ctx context.Context, runID string, tracker *Tra
 }
 
 func runSnapshot(runID, projectID string, mode Mode, started time.Time, finished *time.Time, startGeneration, targetGeneration uint64, plan project.ChangePlan, status core.IndexStatus, state, runError string) RunSnapshot {
+	phase := status.Phase
+	if state == "ready" || state == "degraded" {
+		phase = "complete"
+	}
 	return RunSnapshot{
 		ProjectID: projectID, RunID: runID, Mode: string(mode), State: state,
-		Phase: status.Phase, StartedAt: started, FinishedAt: finished, Completed: status.Progress.Completed, Total: status.Progress.Total,
+		Phase: phase, StartedAt: started, FinishedAt: finished, Completed: status.Progress.Completed, Total: status.Progress.Total,
 		Changed: status.Progress.Changed, Deleted: status.Progress.Deleted, Skipped: status.Progress.Skipped, Failed: status.Progress.Failed,
 		FilesPerSecond: status.Progress.FilesPerSecond, ChunksPerSecond: status.Progress.ChunksPerSecond, ETA: status.Progress.ETA,
 		PhaseTimings: status.PhaseTimings, Warnings: status.Warnings, Error: runError, StartGeneration: startGeneration,
@@ -1563,7 +1567,7 @@ func runStatus(run RunSnapshot, manifest map[string]core.FileState) core.IndexSt
 	if state == "" {
 		state = "idle"
 	}
-	return core.IndexStatus{State: state, Phase: run.Phase, ActiveGeneration: active, TargetGeneration: target, LastSuccess: lastSuccess, Pending: append([]string(nil), run.Pending...), Warnings: append([]string(nil), run.Warnings...), PhaseTimings: cloneDurations(run.PhaseTimings), Progress: core.Progress{Completed: run.Completed, Total: run.Total, Changed: run.Changed, Deleted: run.Deleted, Skipped: run.Skipped, Failed: run.Failed, FilesPerSecond: run.FilesPerSecond, ChunksPerSecond: run.ChunksPerSecond, ETA: run.ETA}}
+	return core.IndexStatus{State: state, Phase: run.Phase, ActiveGeneration: active, TargetGeneration: target, LastSuccess: lastSuccess, Pending: append([]string(nil), run.Pending...), Warnings: append([]string(nil), run.Warnings...), PhaseTimings: cloneDurations(run.PhaseTimings), Progress: core.Progress{Phase: run.Phase, Completed: run.Completed, Total: run.Total, Changed: run.Changed, Deleted: run.Deleted, Skipped: run.Skipped, Failed: run.Failed, FilesPerSecond: run.FilesPerSecond, ChunksPerSecond: run.ChunksPerSecond, ETA: run.ETA}}
 }
 
 func cloneDurations(values map[string]time.Duration) map[string]time.Duration {

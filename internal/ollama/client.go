@@ -60,6 +60,7 @@ type Function struct {
 type ChatRequest struct {
 	Messages []Message
 	Tools    []Tool
+	Format   json.RawMessage
 }
 
 type ChatResponse struct {
@@ -141,11 +142,12 @@ func (c *Client) Chat(ctx context.Context, request ChatRequest) (ChatResponse, e
 		Model    string          `json:"model"`
 		Messages []Message       `json:"messages"`
 		Tools    []Tool          `json:"tools,omitempty"`
+		Format   json.RawMessage `json:"format,omitempty"`
 		Stream   bool            `json:"stream"`
 		Think    bool            `json:"think"`
 		Options  generateOptions `json:"options"`
 	}{
-		Model: c.cfg.GenerationModel, Messages: request.Messages, Tools: request.Tools,
+		Model: c.cfg.GenerationModel, Messages: request.Messages, Tools: request.Tools, Format: request.Format,
 		Stream: false, Think: false,
 		Options: generateOptions{Context: c.cfg.ContextTokens, Predict: c.cfg.MaxOutputTokens},
 	}

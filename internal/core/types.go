@@ -51,6 +51,7 @@ type IndexedFile struct {
 
 type Candidate struct {
 	ID        string  `json:"id,omitempty"`
+	Ref       string  `json:"ref,omitempty"`
 	Type      string  `json:"type,omitempty"`
 	Match     string  `json:"match,omitempty"`
 	Language  string  `json:"language,omitempty"`
@@ -163,10 +164,13 @@ type Freshness struct {
 }
 
 type Timing struct {
-	Indexing   time.Duration `json:"indexing"`
-	Retrieval  time.Duration `json:"retrieval"`
-	Generation time.Duration `json:"generation"`
-	Total      time.Duration `json:"total"`
+	Indexing     time.Duration `json:"indexing"`
+	Retrieval    time.Duration `json:"retrieval"`
+	Generation   time.Duration `json:"generation"`
+	Total        time.Duration `json:"total"`
+	ModelTurns   int           `json:"model_turns"`
+	PromptTokens int           `json:"prompt_tokens"`
+	OutputTokens int           `json:"output_tokens"`
 }
 
 type Budget struct {

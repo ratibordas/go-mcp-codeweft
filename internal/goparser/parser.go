@@ -24,7 +24,7 @@ import (
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
-const parserVersion = "1"
+const parserVersion = "2"
 
 type Request struct {
 	Root       string
@@ -152,7 +152,7 @@ func (p *Parser) Parse(ctx context.Context, req Request) (Result, error) {
 			if err := ctx.Err(); err != nil {
 				return Result{}, err
 			}
-			if !allowedFile(item.path, hashes) || ast.IsGenerated(item.file) {
+			if !allowedFile(item.path, hashes) || ast.IsGenerated(item.file) && !generatedMockPath(item.path) {
 				continue
 			}
 			contents, exists := req.Sources[item.path]
@@ -298,7 +298,7 @@ func buildCatalog(ctx context.Context, root string, pkgs []*packages.Package) (*
 				return nil, err
 			}
 			initOrdinal := 0
-			generated := ast.IsGenerated(item.file)
+			generated := ast.IsGenerated(item.file) && !generatedMockPath(item.path)
 			for _, declaration := range item.file.Decls {
 				switch node := declaration.(type) {
 				case *ast.GenDecl:
@@ -395,6 +395,22 @@ func extractDeclarations(ctx context.Context, req Request, hashes map[string]str
 		}
 		switch node := declaration.(type) {
 		case *ast.GenDecl:
+			if node.Tok == token.CONST {
+				for _, spec := range node.Specs {
+					valueSpec, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for _, name := range valueSpec.Names {
+						qualified := current.pkg.Name + "." + name.Name
+						id := stableID(current.module, current.pkg.PkgPath, "constant", "", qualified)
+						unit := codeUnit(req, hashes, item.path, id, name.Name, qualified, "constant", name, valueSpec, current.pkg.Fset, contents)
+						out.addUnit(unit)
+						out.addEdge(edgeForNode(req, hashes, item.path, fileID, id, "contains", name, current.pkg.Fset, "local"))
+					}
+				}
+				continue
+			}
 			if node.Tok != token.TYPE {
 				continue
 			}
@@ -701,6 +717,19 @@ func sourceWeight(path string) float64 {
 		return 0.6
 	}
 	return 1
+}
+
+func generatedMockPath(value string) bool {
+	base := strings.ToLower(filepath.Base(value))
+	if strings.HasPrefix(base, "mock_") || strings.HasSuffix(base, "_mock.go") {
+		return true
+	}
+	for _, part := range strings.Split(strings.ToLower(filepath.ToSlash(value)), "/") {
+		if part == "mocks" {
+			return true
+		}
+	}
+	return false
 }
 
 func stableID(module, packagePath, kind, receiver, qualified string) string {

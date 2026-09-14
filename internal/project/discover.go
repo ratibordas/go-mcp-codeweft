@@ -18,6 +18,7 @@ import (
 const defaultMaxFileBytes int64 = 2 << 20
 
 var generatedGo = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+var toolsBuildTag = regexp.MustCompile(`(?m)^//go:build\s+tools\s*$`)
 
 type File struct {
 	Path, Kind, Language, Extension, Hash string
@@ -72,7 +73,9 @@ func discover(ctx context.Context, root string, index config.Index) ([]File, []s
 		}
 		file, reason := inspectFile(root, path, index, true)
 		if reason != "" {
-			warnings = append(warnings, path+": "+reason)
+			if !policyExclusion(reason) {
+				warnings = append(warnings, path+": "+reason)
+			}
 			continue
 		}
 		files = append(files, file)
@@ -98,7 +101,9 @@ func discoverMeta(ctx context.Context, root string, index config.Index) ([]File,
 		}
 		file, reason := inspectFile(root, path, index, false)
 		if reason != "" {
-			warnings = append(warnings, path+": "+reason)
+			if !policyExclusion(reason) {
+				warnings = append(warnings, path+": "+reason)
+			}
 			continue
 		}
 		files = append(files, file)
@@ -224,10 +229,35 @@ func contentReason(path string, isGo bool) (string, error) {
 	if strings.IndexByte(string(buf), 0) >= 0 {
 		return "contains NUL byte", nil
 	}
-	if isGo && generatedGo.Match(buf) {
+	if isGo && generatedGo.Match(buf) && !generatedMockPath(path) {
 		return "generated Go source", nil
 	}
+	if isGo && toolsBuildTag.Match(buf) {
+		return "tools build tag", nil
+	}
 	return "", nil
+}
+
+func generatedMockPath(value string) bool {
+	base := strings.ToLower(filepath.Base(value))
+	if strings.HasPrefix(base, "mock_") || strings.HasSuffix(base, "_mock.go") {
+		return true
+	}
+	for _, part := range strings.Split(strings.ToLower(filepath.ToSlash(value)), "/") {
+		if part == "mocks" {
+			return true
+		}
+	}
+	return false
+}
+
+func policyExclusion(reason string) bool {
+	switch reason {
+	case "unsupported extension", "excluded path or secret name", "excluded directory", "excluded file name",
+		"excluded configured path", "test file", "generated Go source", "tools build tag", "contains NUL byte", "not a regular file", "file exceeds size limit":
+		return true
+	}
+	return false
 }
 
 func fileHash(path string) (string, error) {
