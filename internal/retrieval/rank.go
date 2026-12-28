@@ -51,6 +51,38 @@ var searchQualifiers = map[string]bool{
 	"sql": true, "test": true, "tests": true,
 }
 
+// PrioritizeWorkspace preserves the merge order within each tier. A single
+// generic word in an unrelated repository should not crowd out joint hits.
+func PrioritizeWorkspace(question string, items []core.Evidence) {
+	terms := extractTerms(question)
+	if len(terms) == 0 {
+		return
+	}
+	var tiers [3][]core.Evidence
+	for _, e := range items {
+		metadata := strings.ToLower(e.Path + " " + e.Symbol + " " + e.Heading)
+		seen := map[string]bool{}
+		tier := 0
+		for _, term := range terms {
+			if e.Symbol == term || e.Path == term {
+				tier = 2
+				break
+			}
+			lower := strings.ToLower(term)
+			if !seen[lower] && strings.Contains(metadata, lower) {
+				seen[lower] = true
+				if len(seen) >= 2 {
+					tier = 1
+				}
+			}
+		}
+		tiers[tier] = append(tiers[tier], e)
+	}
+	for i := len(tiers) - 1; i >= 0; i-- {
+		items = items[copy(items, tiers[i]):]
+	}
+}
+
 func extractTerms(question string) []string {
 	seen := map[string]bool{}
 	terms := []string{}

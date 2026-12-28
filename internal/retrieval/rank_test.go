@@ -7,6 +7,16 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+func TestPrioritizeWorkspace(t *testing.T) {
+	items := []core.Evidence{{Symbol: "OtherRule"}, {Symbol: "previewRuleRestore"}, {Symbol: "applyRuleRestore"}, {Symbol: "RuleRestoreForm"}, {Symbol: "other"}}
+	PrioritizeWorkspace("rule Rule restore applyRuleRestore", items)
+	for i, want := range []string{"applyRuleRestore", "previewRuleRestore", "RuleRestoreForm", "OtherRule", "other"} {
+		if items[i].Symbol != want {
+			t.Fatal(items)
+		}
+	}
+}
+
 func TestExtractTermsFindsPathsAndSymbols(t *testing.T) {
 	got := extractTerms("Add \"docs/API guide.md\" under # API Guide for crm.UserService.GetUser and user_id in src/http.tsx")
 	want := []string{"docs/API guide.md", "crm.UserService.GetUser", "user_id", "src/http.tsx", "GetUser", "UserService", "API Guide"}

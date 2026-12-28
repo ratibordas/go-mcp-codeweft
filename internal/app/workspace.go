@@ -294,10 +294,16 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 			if rank < len(part.Evidence) {
 				e := part.Evidence[rank]
 				e.RepositoryID, e.Generation = projects[i].id, part.Freshness.Generation
-				e.ID = fmt.Sprintf("%s%d", strings.TrimRight(e.ID, "0123456789"), len(out.Evidence)+1)
 				out.Evidence = append(out.Evidence, e)
 			}
 		}
+	}
+	if len(parts) > 1 {
+		retrieval.PrioritizeWorkspace(req.Question, out.Evidence)
+	}
+	for i := range out.Evidence {
+		e := &out.Evidence[i]
+		e.ID = fmt.Sprintf("%s%d", strings.TrimRight(e.ID, "0123456789"), i+1)
 	}
 	out.Timing.Total = time.Since(start)
 	return agent.BudgetContext(out, requested, change, gaps), ctx.Err()
