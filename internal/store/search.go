@@ -162,10 +162,11 @@ func (s *Store) SearchDocsVector(ctx context.Context, projectID string, vector [
 		INNER JOIN active_files ON chunks.project_id = active_files.project_id
 			AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash
 			AND chunks.generation = active_files.generation
-		WHERE chunks.project_id = ? AND active_files.deleted = false AND length(chunks.embedding) = 1024` + pathSQL + `
+		WHERE chunks.project_id = ? AND active_files.deleted = false AND length(chunks.embedding) = 1024
+            AND chunks.embedding_profile != '' AND chunks.embedding_profile = ?` + pathSQL + `
         ORDER BY distance ASC
         LIMIT ?`
-	args := []any{projectID, vector, projectID}
+	args := []any{projectID, vector, projectID, s.documentProfile}
 	args = append(args, pathArgs...)
 	args = append(args, boundedLimit(limit))
 	rows, err := s.conn.Query(ctx, sql, args...)

@@ -42,6 +42,7 @@ type Ollama struct {
 	BearerToken         string `yaml:"bearer_token"`
 	GenerationModel     string `yaml:"generation_model"`
 	EmbeddingModel      string `yaml:"embedding_model"`
+	EmbeddingRevision   string `yaml:"-"`
 	ContextTokens       int    `yaml:"context_tokens"`
 	MaxOutputTokens     int    `yaml:"max_output_tokens"`
 	EmbeddingDimensions int    `yaml:"embedding_dimensions"`
@@ -204,4 +205,5 @@ func applyEnvironment(cfg *Config, lookup func(string) (string, bool)) {
 	if value, ok := lookup("CODEWEFT_OLLAMA_TOKEN"); ok {
 		cfg.Ollama.BearerToken = value
 	}
+	cfg.Ollama.EmbeddingRevision, _ = lookup("CODEWEFT_EMBEDDING_REVISION")
 }

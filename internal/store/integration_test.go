@@ -22,6 +22,7 @@ func TestSearchesUseOnlyTheActiveFileHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	s = s.WithDocumentProfile("test-encoder")
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}

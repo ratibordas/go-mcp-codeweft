@@ -3,6 +3,7 @@ package ollama
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,6 +43,13 @@ func New(cfg config.Ollama, httpClient *http.Client) *Client {
 		sem:     make(chan struct{}, 1),
 		cfg:     cfg,
 	}
+}
+
+// DocumentProfile identifies the configured encoder without storing endpoint
+// details or credentials. Bump the revision when replacing a mutable model tag.
+func (c *Client) DocumentProfile() string {
+	profile := fmt.Sprintf("ollama/markdown-v1/%q/%q/%q/%d", c.baseURL, c.cfg.EmbeddingModel, c.cfg.EmbeddingRevision, c.cfg.EmbeddingDimensions)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(profile)))
 }
 
 func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error) {

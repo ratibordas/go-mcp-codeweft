@@ -57,6 +57,8 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 	var embedder core.Embedder = models
 	if cfg.Mode == "direct" || (cfg.Mode == "rerank" && !cfg.DocumentEmbeddings) {
 		embedder = nil
+	} else {
+		database = database.WithDocumentProfile(models.DocumentProfile())
 	}
 	var code *indexer.CodeVectors
 	if cfg.CodeVectors != nil {

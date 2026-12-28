@@ -20,6 +20,69 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+func TestDocumentEncoderChangeOnRestart(t *testing.T) {
+	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("disposable database required")
+	}
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{"guide.md": "# Dispatch\nDispatch orders\n"})
+	var indexed atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/embed" {
+			http.Error(w, "ranking offline", 503)
+			return
+		}
+		var req struct{ Input []string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if strings.Contains(req.Input[0], "Dispatch") {
+			indexed.Add(1)
+		}
+		v := make([]float32, 1024)
+		v[0] = 1
+		json.NewEncoder(w).Encode(map[string]any{"embeddings": [][]float32{v}})
+	}))
+	defer model.Close()
+	for _, tc := range []struct {
+		model, rev string
+		want       int32
+	}{
+		{"embed", "v1", 1}, {"embed", "v1", 1}, {"embed", "v2", 2}, {"other", "v2", 3},
+	} {
+		env := map[string]string{"CODEWEFT_MODE": "rerank", "CODEWEFT_CLICKHOUSE_DSN": dsn, "CODEWEFT_EMBEDDINGS": "ollama", "CODEWEFT_OLLAMA_URL": model.URL, "CODEWEFT_EMBEDDING_REVISION": tc.rev}
+		cfg, err := config.Load([]string{"--project", root}, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Ollama.EmbeddingModel = tc.model
+		a, err := app.Open(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Close()
+		if tc.want == 1 && indexed.Load() == 0 {
+			defer a.Purge(context.Background())
+		}
+		if indexed.Load() < tc.want {
+			v := make([]float32, 1024)
+			v[0] = 1
+			if hits, err := a.Store.SearchDocsVector(t.Context(), a.ProjectID, v, nil, 10); err != nil || len(hits) != 0 {
+				t.Fatalf("incompatible vectors visible for %+v: %+v %v", tc, hits, err)
+			}
+		}
+		server, client := connectTestServer(t, a.Agent, nil)
+		result := semanticSearch(t, client, "mailing")
+		client.Close()
+		server.Close()
+		if len(result.Evidence) != 1 || result.Evidence[0].Path != "guide.md" || indexed.Load() != tc.want {
+			t.Fatalf("%+v: %d indexed, %+v", tc, indexed.Load(), result)
+		}
+	}
+}
+
 func TestSlowDocumentProviderKeepsLexicalEvidence(t *testing.T) {
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
 	if dsn == "" {

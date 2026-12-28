@@ -48,6 +48,10 @@ Each refresh or search can fill up to 256 missing code vectors in batches of 16.
 
 ## Optional ranking and client profiles
 
+In rerank mode, set `CODEWEFT_EMBEDDINGS=ollama` to include Markdown vectors. Query embedding has two seconds and all document batches in a refresh share four seconds. If either expires, text search remains available and missing document vectors can be retried by a delta refresh.
+
+Migration 004 adds a profile to document rows. Existing vectors without a profile remain excluded until refreshed. Reuse requires the same Ollama endpoint, model, width and configured `CODEWEFT_EMBEDDING_REVISION` in both legacy and rerank mode. Set this optional variable to an immutable revision and change it whenever the weights behind a model tag change. Codeweft cannot detect a silent replacement behind an unchanged tag and revision.
+
 Set `CODEWEFT_MODE=rerank` for direct retrieval with up to one chat request to reorder verified search locations. Keep host delegation disabled in this mode. Ollama is the default ranking provider. For a trusted OpenAI-compatible service such as Basalt Qwen4, run the synthetic `codeweft probe-chat` check first. See [client setup and model policy](docs/integrations/profiles.md) for environment variables, trust settings, document embeddings and the same public fixture for Codex, Claude Code, Gemini CLI and OpenCode.
 
 ## Ollama models

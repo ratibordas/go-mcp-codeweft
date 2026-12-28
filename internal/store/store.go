@@ -13,9 +13,17 @@ import (
 )
 
 type Store struct {
-	conn         clickhouse.Conn
-	db           string
-	searchShares int
+	conn            clickhouse.Conn
+	db              string
+	searchShares    int
+	documentProfile string
+}
+
+// WithDocumentProfile scopes document reads and writes on the same pool.
+// The empty profile is reserved for rows without proven provenance.
+func (s Store) WithDocumentProfile(profile string) *Store {
+	s.documentProfile = profile
+	return &s
 }
 
 // SearchShare borrows the same connection pool with a per-query share of
@@ -111,10 +119,10 @@ func (s *Store) WriteDerived(ctx context.Context, file core.IndexedFile) error {
 		chunkRows = append(chunkRows, []any{
 			file.File.ProjectID, chunk.ID, chunk.Path, chunk.Extension, chunk.Heading,
 			chunk.StartLine, chunk.EndLine, chunk.Content, normalizeSearchText(searchText), chunk.Tags,
-			chunk.Links, chunk.ChunkHash, chunk.FileHash, chunk.Generation, chunk.Embedding,
+			chunk.Links, chunk.ChunkHash, chunk.FileHash, chunk.Generation, chunk.Embedding, s.documentProfile,
 		})
 	}
-	if err := s.insertRows(ctx, "INSERT INTO doc_chunks (project_id, id, path, extension, heading, start_line, end_line, content, search_text, tags, links, chunk_hash, file_hash, generation, embedding)", chunkRows); err != nil {
+	if err := s.insertRows(ctx, "INSERT INTO doc_chunks (project_id, id, path, extension, heading, start_line, end_line, content, search_text, tags, links, chunk_hash, file_hash, generation, embedding, embedding_profile)", chunkRows); err != nil {
 		return fmt.Errorf("write document chunks: %w", err)
 	}
 	return nil
@@ -196,9 +204,10 @@ func (s *Store) LoadEmbeddings(ctx context.Context, projectID string, chunkHashe
 	}
 	const query = `SELECT chunk_hash, argMax(embedding, generation)
         FROM doc_chunks
-        WHERE project_id = ? AND chunk_hash IN ? AND length(embedding) > 0
+        WHERE project_id = ? AND chunk_hash IN ? AND length(embedding) = 1024
+            AND embedding_profile != '' AND embedding_profile = ?
         GROUP BY chunk_hash`
-	rows, err := s.conn.Query(ctx, query, projectID, hashes)
+	rows, err := s.conn.Query(ctx, query, projectID, hashes, s.documentProfile)
 	if err != nil {
 		return nil, fmt.Errorf("load embeddings: %w", err)
 	}
@@ -326,8 +335,14 @@ func (s *Store) LoadLatestSuccessfulRun(ctx context.Context, projectID string) (
 }
 
 func (s *Store) LoadEmbeddingPending(ctx context.Context, projectID string) ([]string, error) {
-	const query = activeFilesCTE + ` SELECT DISTINCT chunks.path FROM doc_chunks AS chunks INNER JOIN active_files ON chunks.project_id = active_files.project_id AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash AND chunks.generation = active_files.generation WHERE chunks.project_id = ? AND active_files.deleted = false AND chunks.extension = '.md' AND length(chunks.embedding) = 0`
-	rows, err := s.conn.Query(ctx, query, projectID, projectID)
+	const query = activeFilesCTE + `
+        SELECT DISTINCT chunks.path FROM doc_chunks AS chunks
+        INNER JOIN active_files ON chunks.project_id = active_files.project_id
+            AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash
+            AND chunks.generation = active_files.generation
+        WHERE chunks.project_id = ? AND active_files.deleted = false AND chunks.extension = '.md'
+            AND (length(chunks.embedding) != 1024 OR chunks.embedding_profile = '' OR chunks.embedding_profile != ?)`
+	rows, err := s.conn.Query(ctx, query, projectID, projectID, s.documentProfile)
 	if err != nil {
 		return nil, err
 	}

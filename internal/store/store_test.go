@@ -224,8 +224,8 @@ func TestMigrateCreatesOnlyConfiguredTables(t *testing.T) {
 	if err := NewWithDB(db).Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(db.execs) != 7 {
-		t.Fatalf("got %d migration statements, want 7", len(db.execs))
+	if len(db.execs) != 8 {
+		t.Fatalf("got %d migration statements, want 8", len(db.execs))
 	}
 	for _, table := range []string{"files", "code_units", "code_edges", "doc_chunks", "index_runs", "code_vectors"} {
 		found := false
@@ -482,7 +482,7 @@ func TestLoadEmbeddingsUsesRequestedChunkHashes(t *testing.T) {
 		t.Fatalf("embedding length = %d", len(got["h1"]))
 	}
 	call := db.queries[len(db.queries)-1]
-	if !strings.Contains(call.query, "chunk_hash IN ?") || len(call.args) != 2 {
+	if !strings.Contains(call.query, "chunk_hash IN ?") || !strings.Contains(call.query, "embedding_profile = ?") || len(call.args) != 3 {
 		t.Fatalf("lookup call = %+v", call)
 	}
 }
