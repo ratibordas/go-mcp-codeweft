@@ -88,10 +88,11 @@ func (s *Store) SearchCodeVectors(ctx context.Context, project string, cfg confi
 	query := activeSymbols + `
 	SELECT u.id,u.kind,u.language,u.extension,u.path,u.start_line,u.end_line,u.symbol,u.fragment,u.file_hash,u.weight,
 		cosineDistance(v.embedding, CAST(? AS Array(Float32))) AS distance
-	FROM (SELECT path, unit_id, source_hash, embedding FROM code_vectors FINAL WHERE ` + vectorScope + `) AS v
+	FROM (SELECT path, unit_id, source_hash, embedding FROM code_vectors WHERE ` + vectorScope + `) AS v
 	INNER JOIN symbols AS u ON u.path=v.path AND u.id=v.unit_id AND u.source_hash=v.source_hash
 	WHERE distance < 1` + pathSQL + `
-	ORDER BY distance, u.path, u.start_line, u.end_line, u.id LIMIT ?` + vectorSettings
+	ORDER BY distance, u.path, u.start_line, u.end_line, u.id
+	LIMIT 1 BY u.path, u.id LIMIT ?` + vectorSettings
 	args := append([]any{project, project, vector}, vectorArgs(project, cfg)...)
 	args = append(args, pathArgs...)
 	rows, err := s.conn.Query(ctx, query, append(args, boundedLimit(limit))...)

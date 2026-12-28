@@ -8,8 +8,70 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
+
+func TestVectorRetriesDoNotCrowdOutUniqueResults(t *testing.T) {
+	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("requires disposable ClickHouse")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var clients []*Store
+	for range 2 {
+		s, err := New(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		clients = append(clients, s)
+	}
+	s := clients[0]
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := "vector-race-" + time.Now().UTC().Format("150405.000000000")
+	defer s.Purge(ctx, p)
+	cfg := config.CodeVectors{Model: "test", Revision: "a", Dimensions: 2}
+	state := core.FileState{ProjectID: p, Path: "a.ts", Hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Generation: 1}
+	file := core.IndexedFile{File: state}
+	for _, id := range []string{"first", "other"} {
+		file.Units = append(file.Units, core.CodeUnit{ID: id, Name: id, Kind: "function", Path: state.Path, Source: id, FileHash: state.Hash, Generation: 1, Weight: 1})
+	}
+	if err := s.WriteDerived(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ActivateFile(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	units, err := s.MissingCodeVectors(ctx, p, cfg, 10)
+	if err != nil || len(units) != 2 {
+		t.Fatalf("%+v %v", units, err)
+	}
+	units[0].Embedding = []float32{1, 0}
+	units[1].Embedding = []float32{1, 1}
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, client := range clients {
+		go func() { <-start; done <- client.WriteCodeVectors(ctx, p, cfg, units) }()
+	}
+	close(start)
+	for range clients {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SearchCodeVectors(ctx, p, cfg, units[0].Embedding, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCandidateIDs(t, got, "first", "other")
+}
 
 func TestSearchesUseOnlyTheActiveFileHash(t *testing.T) {
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
