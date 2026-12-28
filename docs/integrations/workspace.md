@@ -70,3 +70,7 @@ At most twelve inferred locations per selected peer are considered before verifi
 ## Local data flow
 
 For downstream or bidirectional impact, use depth 2 to follow a locally constructed receiver into a method and inspect its grouping logic. Python and JS/TS use tree-sitter to track simple assignments, copies, call arguments and key-producing functions. Look for `flow` values `returns_to:NAME`, `receives_from:NAME`, `receiver` and `group_key`. A hint on an existing direct call preserves that call's line and resolution. Added `data_flow` links are inferred. Flow hints do not guarantee runtime behavior, branch feasibility or the full propagation of aliases. Check the key and each transformation in source. Analysis is limited to 32 declarations, 256 KiB and twelve hints per impact.
+
+## Compact workspace text
+
+Set `CODEWEFT_COMPACT=true` before starting the workspace server. Search and impact text contain a per-answer file dictionary keyed by repository, path, read path and optional hash. Look up `F1:42` in that dictionary, then use the actual path for a new request. The text retains the selected generations, pending files, gaps, graph provenance, flow hints and budget. Structured content is unchanged. Clients that read only structured content may see no token reduction. With compact mode off, text mirrors structured JSON.

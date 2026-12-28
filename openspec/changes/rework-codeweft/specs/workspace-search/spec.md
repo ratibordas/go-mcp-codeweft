@@ -83,3 +83,12 @@ Workspace impact SHALL expose bounded local value-flow hints while preserving di
 
 - **WHEN** a function result reaches another call or is used as a mapping key
 - **THEN** downstream impact identifies the producer or receiver within the requested depth and added heuristic links cannot satisfy direct call checks
+
+### Requirement: Compact response dictionary
+
+An opt-in workspace renderer SHALL reuse file references in text and preserve structured JSON.
+
+#### Scenario: Compact response dictionary
+
+- **WHEN** two repositories contain the same file name
+- **THEN** their references are distinct and include both scope and coverage information

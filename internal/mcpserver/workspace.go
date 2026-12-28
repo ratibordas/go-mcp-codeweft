@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
@@ -34,7 +35,8 @@ type workspaceRefresh struct {
 }
 
 func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
-	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary. Copy origin_repository_id and exactly one of read_path, path or symbol (path#symbol for collisions). Prefer depth 1. Check coverage.missing locally. Verify inferred or manual links."},
+	compact := os.Getenv("CODEWEFT_COMPACT") == "true"
+	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary. Copy origin_repository_id and exactly one of read_path, path or symbol (path#symbol for collisions). Use depth 2 for data flow and grouping keys. Check coverage.missing locally. Verify inferred or manual links."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceImpact) (*mcp.CallToolResult, core.ImpactResult, error) {
 			if in.ReadPath != "" {
 				if in.Path != "" || in.Symbol != "" {
@@ -49,6 +51,9 @@ func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
 			out, err := ws.Impact(ctx, in.IDs, in.Origin, core.ImpactRequest{Symbol: in.Symbol, Path: in.Path, Direction: in.Direction, Depth: in.Depth, MaxTokens: in.MaxTokens}, progressSink(req))
 			if errors.Is(err, retrieval.ErrMissingOrigin) {
 				err = fmt.Errorf("%w; copy the entire path from %s, including any repeated directory, or retry with the returned symbol", err, in.Origin)
+			}
+			if compact && err == nil {
+				return workspaceImpactText(out), out, nil
 			}
 			return nil, out, err
 		})
@@ -69,6 +74,9 @@ func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
 	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Search selected repositories. For shell reads from the checkouts' parent use read_path verbatim, including repeated folders. For MCP paths use path verbatim. Use a few concrete identifiers and behavior terms in the source language (usually English), translating the task first. Start with 1200 tokens. If hits miss the requested operation, narrow or check source before tracing impact."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceSearch) (*mcp.CallToolResult, core.ContextResult, error) {
 			out, err := ws.Search(ctx, in.IDs, core.SearchRequest{Question: in.Question, Paths: in.Paths, Intent: in.Intent, IncludeHashes: in.IncludeHashes, MaxTokens: in.MaxTokens}, progressSink(req))
+			if compact && err == nil {
+				return workspaceSearchText(out), out, nil
+			}
 			return nil, out, err
 		})
 }

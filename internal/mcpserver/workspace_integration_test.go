@@ -518,3 +518,34 @@ func TestWorkspaceFlow(t *testing.T) {
 		t.Fatal("spurious flow")
 	}
 }
+
+func TestWorkspaceCompactDictionary(t *testing.T) {
+	t.Setenv("CODEWEFT_COMPACT", "true")
+	a, b := t.TempDir(), t.TempDir()
+	for _, root := range []string{a, b} {
+		sourceFiles(t, root, map[string]string{"two words.ts": "export function target(){}\nexport function invoke(){target()}\n"})
+	}
+	client := workspaceClient(t, map[string]string{"a": a, "b": b})
+	t.Setenv("CODEWEFT_COMPACT", "")
+	args := map[string]any{"repository_ids": []string{"a", "b"}, "question": "target invoke", "include_hashes": true}
+	r, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "search_context", Arguments: args})
+	if err != nil || r.IsError {
+		t.Fatal(err, r)
+	}
+	body := r.Content[0].(*mcp.TextContent).Text
+	raw, _ := json.Marshal(r.StructuredContent)
+	var parsed core.ContextResult
+	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Evidence) < 4 || len(body) >= len(raw) || strings.Count(body, "path=\"two words.ts\"") != 2 || strings.Count(body, "hash=") != 2 || !strings.Contains(body, "coverage=") {
+		t.Fatal(body, string(raw))
+	}
+	r, err = client.CallTool(t.Context(), &mcp.CallToolParams{Name: "impact_analysis", Arguments: map[string]any{"repository_ids": []string{"a", "b"}, "origin_repository_id": "a", "symbol": "target", "direction": "upstream", "depth": 1}})
+	if err != nil || r.IsError {
+		t.Fatal(err, r)
+	}
+	body = r.Content[0].(*mcp.TextContent).Text
+	for _, want := range []string{"origin F1:", "match F1:", "call_line=2", "b/contract", "coverage=incomplete", "resolution=local"} {
+		if !strings.Contains(body, want) {
+			t.Fatal(want, body)
+		}
+	}
+}
