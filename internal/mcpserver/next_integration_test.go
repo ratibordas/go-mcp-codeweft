@@ -8,6 +8,31 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+func TestRouteRequirementsWithDocumentScope(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"app/api/orders/route.ts":       "export function GET() {}\n",
+		"openspec/specs/orders/spec.md": "# Orders\nGET /api/orders returns orders.\n",
+	})
+	client := directStoreClient(t, root)
+	for _, paths := range [][]string{nil, {"openspec/specs"}} {
+		var result core.ContextResult
+		args := map[string]any{"question": "GET /api/orders Markdown docs"}
+		if paths != nil {
+			args["paths"] = paths
+		}
+		callTool(t, client, "search_context", args, &result)
+		var doc, code bool
+		for _, e := range result.Evidence {
+			doc = doc || e.Type == "documentation"
+			code = code || e.Type == "code"
+		}
+		if !doc || code != (paths == nil) {
+			t.Fatalf("scope %v: %+v", paths, result)
+		}
+	}
+}
+
 func TestNextAppRoute(t *testing.T) {
 	root := t.TempDir()
 	const route = "src/app/(staff)/api/(v1)/orders/[key]/route.ts"

@@ -103,6 +103,22 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 		g := s.cfg.Freshener.Graph()
 		if origin, ok := g.Lookup(route); ok && origin.Type == "route" {
 			items := expandGraph(g, []string{route}, searchPaths, s.cfg.GraphDepth)
+			if len(items) != 0 {
+				items[0] = markExact(items[0], []string{origin.Symbol})
+			}
+			// Retain method-specific code and let scoped requirements compete for space.
+			if lexical != nil {
+				docs, err := lexical.SearchDocsFTS(ctx, s.cfg.ProjectID, route, searchPaths, 50/projects)
+				if err != nil {
+					return core.RetrievalResult{}, err
+				}
+				for _, doc := range docs {
+					if strings.Contains(doc.Content, route) || strings.Contains(doc.Content, origin.Symbol) ||
+						strings.Contains(doc.Heading, route) || strings.Contains(doc.Heading, origin.Symbol) {
+						items = append(items, doc)
+					}
+				}
+			}
 			return core.RetrievalResult{
 				Pending: syncResult.Pending, Candidates: withinCandidateBudget(items, candidateTokenBudget/projects),
 				Warnings: compactIndexWarnings(syncResult.Warnings), Generation: syncResult.Generation,
