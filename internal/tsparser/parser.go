@@ -18,6 +18,7 @@ import (
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/next"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 )
 
@@ -399,7 +400,7 @@ func declarationsFromNode(file *syntaxFile, node *tree_sitter.Node, exported, de
 			value := declarator.ChildByFieldName("value")
 			if exported && value != nil && value.Kind() == "call_expression" {
 				name := fieldText(declarator, "name", file.source)
-				if _, methods := nextPath(file); methods && nextMethod(name) {
+				if _, methods := next.Path(file.path); methods && next.Method(name) {
 					// The exported binding is known, not the wrapper's runtime target.
 					result = append(result, newDeclaration(file, declarator, value, name, "handler", "", true, false, false))
 				}

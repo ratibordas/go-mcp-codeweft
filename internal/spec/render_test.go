@@ -1,15 +1,67 @@
 package spec_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/app"
+	"github.com/ratibordas/go-mcp-codeweft/internal/benchmark"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/spec"
 )
+
+func TestSyntheticAndFocusedCitations(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Config{ProjectRoot: root, Index: config.Index{IncludeTests: true}}
+	id, err := app.ProjectID(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := map[string]core.FileState{}
+	for path, body := range map[string]string{
+		"app/api/orders/route.ts": "export function GET() {}\nexport function POST() {}\n",
+		"api.go":                  "package api\nfunc Register() {\n  orders.GET(\"/orders\", orders.List)\n}\nfunc Other() {\n  invoices.GET(\"/invoices\", invoices.List)\n}\n",
+		"app_test.go":             "package api\nfunc newFixture() {\n  orders.NewService()\n}\n",
+	} {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		manifest[path] = core.FileState{Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}
+	}
+	for _, tc := range []struct {
+		path, symbol string
+		line         uint32
+		valid        bool
+	}{
+		{"app/api/orders/route.ts", "GET /api/orders", 1, true},
+		{"app/api/orders/route.ts", "POST /api/orders", 1, false},
+		{"app/api/orders/route.ts", "GET /api/invoices", 1, false},
+		{"api.go", "api.Register", 3, true},
+		{"api.go", "api.Register", 6, false},
+		{"app_test.go", "api.newFixture", 3, true},
+		{"app_test.go", "api.newFixture", 5, false},
+	} {
+		e := core.Evidence{Type: "code", Path: tc.path, Symbol: tc.symbol, StartLine: tc.line, EndLine: tc.line, FileHash: manifest[tc.path].Hash}
+		result := core.ContextResult{ProjectID: id, Freshness: core.Freshness{Generation: 1}, Evidence: []core.Evidence{e}}
+		for _, valid := range []bool{tc.valid, false} {
+			got, err := spec.Render(cfg, "# Draft", result, false)
+			score := benchmark.Evaluate(root, benchmark.Query{}, result, manifest)
+			if err != nil || strings.Contains(got, "Stale or unverified") == valid || score.Passed != valid {
+				t.Errorf("%+v want valid=%t, score=%+v review=%s err=%v", e, valid, score, got, err)
+			}
+			result.Evidence[0].FileHash = "stale"
+		}
+	}
+}
 
 func TestManualFallbackAndPendingChecks(t *testing.T) {
 	root := t.TempDir()
