@@ -59,10 +59,7 @@ func (c *catalog) nextRoutes(file *syntaxFile, out *fileOutput, req Request, has
 			register("default", c.symbol(file.path, value.Utf8Text(file.source), false, false), node)
 		}
 		for _, spec := range descendantsOfKind(node, "export_specifier") {
-			name := fieldText(spec, "alias", file.source)
-			if name == "" {
-				name = fieldText(spec, "name", file.source)
-			}
+			name := next.ExportName(spec, file.source)
 			register(name, c.exported(file.path, name, map[string]bool{}), node)
 		}
 	}

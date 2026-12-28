@@ -3,8 +3,11 @@ package next
 
 import (
 	"path"
-	"regexp"
 	"strings"
+
+	ts "github.com/tree-sitter/go-tree-sitter"
+	js "github.com/tree-sitter/tree-sitter-javascript/bindings/go"
+	typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
 // App handlers export HTTP methods. Page components and Pages API handlers
@@ -61,26 +64,92 @@ func Method(name string) bool {
 	return false
 }
 
-var declaration = regexp.MustCompile(`(?m)^\s*export\s+(?:async\s+)?(?:function|const|let|var)\s+(\w+)`)
-var exportedList = regexp.MustCompile(`(?m)^\s*export\s*\{([^}]*)\}`)
-var defaultExport = regexp.MustCompile(`(?m)^\s*export\s+default\b`)
-
-// MatchesExport checks the public binding, so a method mentioned in the
-// handler body does not count as another registration.
-func MatchesExport(body, name string) bool {
-	if name == "default" && defaultExport.MatchString(body) {
-		return true
+func Language(ext string) *ts.Language {
+	switch strings.ToLower(ext) {
+	case ".tsx":
+		return ts.NewLanguage(typescript.LanguageTSX())
+	case ".ts", ".d.ts":
+		return ts.NewLanguage(typescript.LanguageTypescript())
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return ts.NewLanguage(js.Language())
 	}
-	for _, match := range declaration.FindAllStringSubmatch(body, -1) {
-		if match[1] == name {
+	return nil
+}
+
+func DefaultExport(n *ts.Node) bool {
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if n.Child(i).Kind() == "default" {
 			return true
 		}
 	}
-	for _, list := range exportedList.FindAllStringSubmatch(body, -1) {
-		for spec := range strings.SplitSeq(list[1], ",") {
-			fields := strings.Fields(spec)
-			if len(fields) == 1 && fields[0] == name || len(fields) == 3 && fields[1] == "as" && fields[2] == name {
+	return false
+}
+
+func ExportName(n *ts.Node, data []byte) string {
+	for _, key := range []string{"alias", "name"} {
+		if child := n.ChildByFieldName(key); child != nil {
+			return child.Utf8Text(data)
+		}
+	}
+	return ""
+}
+
+// MatchesExport checks a complete top-level statement at the cited lines.
+// Parsing the full file keeps commented-out exports out of the result.
+func MatchesExport(file string, lines []string, start, end uint32, name string) bool {
+	lang := Language(path.Ext(file))
+	if lang == nil {
+		return false
+	}
+	p := ts.NewParser()
+	defer p.Close()
+	if p.SetLanguage(lang) != nil {
+		return false
+	}
+	data := []byte(strings.Join(lines, "\n"))
+	tree := p.Parse(data, nil)
+	if tree == nil {
+		return false
+	}
+	defer tree.Close()
+	root := tree.RootNode()
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		n := root.NamedChild(i)
+		if n.Kind() != "export_statement" || n.HasError() || uint32(n.StartPosition().Row+1) < start || uint32(n.EndPosition().Row+1) > end {
+			continue
+		}
+		if DefaultExport(n) {
+			if name == "default" {
 				return true
+			}
+			continue
+		}
+		if d := n.ChildByFieldName("declaration"); d != nil {
+			if d.Kind() == "function_declaration" && ExportName(d, data) == name {
+				return true
+			}
+			for j := uint(0); j < d.NamedChildCount(); j++ {
+				item := d.NamedChild(j)
+				if item.Kind() == "variable_declarator" && ExportName(item, data) == name {
+					if v := item.ChildByFieldName("value"); v != nil {
+						switch v.Kind() {
+						case "arrow_function", "function_expression", "call_expression", "generator_function":
+							return true
+						}
+					}
+				}
+			}
+		}
+		for j := uint(0); j < n.NamedChildCount(); j++ {
+			clause := n.NamedChild(j)
+			if clause.Kind() != "export_clause" {
+				continue
+			}
+			for k := uint(0); k < clause.NamedChildCount(); k++ {
+				item := clause.NamedChild(k)
+				if item.Kind() == "export_specifier" && ExportName(item, data) == name {
+					return true
+				}
 			}
 		}
 	}

@@ -14,8 +14,6 @@ import (
 	"unicode"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
-	tree_sitter_javascript "github.com/tree-sitter/tree-sitter-javascript/bindings/go"
-	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
@@ -80,18 +78,7 @@ type fileOutput struct {
 	edges   map[string]bool
 }
 
-func languageFor(extension string) *tree_sitter.Language {
-	switch strings.ToLower(extension) {
-	case ".tsx":
-		return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX())
-	case ".ts", ".d.ts":
-		return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTypescript())
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return tree_sitter.NewLanguage(tree_sitter_javascript.Language())
-	default:
-		return nil
-	}
-}
+func languageFor(extension string) *tree_sitter.Language { return next.Language(extension) }
 
 func (p *Parser) Parse(ctx context.Context, req Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -309,7 +296,7 @@ func declarationsFor(file *syntaxFile) []*declaration {
 		exported, defaultExport := false, false
 		if node.Kind() == "export_statement" {
 			exported = true
-			defaultExport = strings.HasPrefix(strings.TrimSpace(node.Utf8Text(file.source)), "export default")
+			defaultExport = next.DefaultExport(node)
 			if declarationNode := node.ChildByFieldName("declaration"); declarationNode != nil {
 				node = declarationNode
 			} else if value := node.ChildByFieldName("value"); defaultExport && value != nil && (value.Kind() == "arrow_function" || value.Kind() == "function_expression") {
@@ -1126,10 +1113,7 @@ func (c *catalog) exported(path, name string, seen map[string]bool) *declaration
 			continue
 		}
 		for _, specifier := range descendantsOfKind(node, "export_specifier") {
-			local, exported := fieldText(specifier, "name", file.source), fieldText(specifier, "alias", file.source)
-			if exported == "" {
-				exported = local
-			}
+			local, exported := fieldText(specifier, "name", file.source), next.ExportName(specifier, file.source)
 			if exported != name {
 				continue
 			}

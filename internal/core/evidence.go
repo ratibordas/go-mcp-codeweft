@@ -27,10 +27,10 @@ func (e Evidence) MatchesRange(lines []string) bool {
 	if strings.HasPrefix(e.Symbol, "/") || strings.Contains(e.Symbol, " /") {
 		url, methods := next.Path(e.Path)
 		if !methods {
-			return url == e.Symbol && next.MatchesExport(body, "default")
+			return url == e.Symbol && next.MatchesExport(e.Path, lines, e.StartLine, e.EndLine, "default")
 		}
 		method, route, _ := strings.Cut(e.Symbol, " ")
-		return next.Method(method) && route == url && next.MatchesExport(body, method)
+		return next.Method(method) && route == url && next.MatchesExport(e.Path, lines, e.StartLine, e.EndLine, method)
 	}
 	tokens := strings.FieldsFunc(body, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := e.Symbol[strings.LastIndex(e.Symbol, ".")+1:]
