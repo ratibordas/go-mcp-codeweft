@@ -29,7 +29,7 @@ For each paired run compute 100 × (baseline primary input − candidate primary
 
 - Complete signed-in host checks, delegation comparisons and actual MCP-backed generation.
 - Representative database load, writer contention, migration and rollback rehearsals.
-- Read-only Python and Next.js comparisons, followed by the isolated workspace check.
+- The isolated workspace check after single-project acceptance.
 - End-to-end cost, quality and latency evidence for each release candidate.
 
 ## Stage 1
@@ -96,3 +96,7 @@ The [direct search check](../../../internal/mcpserver/python_integration_test.go
 The [direct MCP search](../../../internal/mcpserver/next_integration_test.go) used a fresh disposable ClickHouse database. A concrete GET URL matched a grouped App Router pattern, its GET handler and static caller while excluding both POST locations. The [impact and refresh fixtures](../../../internal/mcpserver/next_test.go) covered Pages API aliases, re-exports, catch-all and optional segments, callback calls, generated output, conflicting routes and unresolved requests. An unchanged client switched to a new static route and back on deletion. Changing the alias mapping removed the old service after restart.
 
 The parser version upgrade refreshed two scripts and skipped an unchanged document. A rollback to the earlier parser likewise reindexes the affected scripts. Route matching uses a prefix tree built from active project units during the existing graph reload. It adds no per-request SQL, migration or transaction lock. Initial reindex cost on production projects remains unknown. `go test -race -count=1 -tags integration ./...`, `go vet ./...` and strict OpenSpec validation passed.
+
+## Stage 5.3 Independent project checks
+
+The Python parser check in stage 5.1 and a separate read-only Next.js parser and in-memory graph check both passed. The latter found registrations, exported handlers, local imports and matching literal client calls. Generated output was absent. The checks used local static analysis only. No application code or external inference ran. Private paths, source and detailed results stay local. Runtime dispatch and complete recall remain unverified.
