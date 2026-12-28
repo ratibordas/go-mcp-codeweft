@@ -194,6 +194,21 @@ func (m *module) walk(n *ts.Node, caller, class string) {
 		parent := m.aliases
 		m.aliases = maps.Clone(parent)
 		defer func() { m.aliases = parent }()
+		if params := n.ChildByFieldName("parameters"); params != nil {
+			for i := uint(0); i < params.NamedChildCount(); i++ {
+				param := params.NamedChild(i)
+				if id := param.ChildByFieldName("name"); id != nil {
+					param = id
+				}
+				for param != nil && param.Kind() != "identifier" {
+					param = param.NamedChild(0)
+				}
+				if param != nil {
+					// A parameter hides both imported and module-level names.
+					m.aliases[m.text(param)] = ""
+				}
+			}
+		}
 		name := m.text(n.ChildByFieldName("name"))
 		kind, owner := "function", m.name
 		if class != "" {

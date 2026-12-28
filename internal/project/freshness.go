@@ -13,6 +13,9 @@ const ScriptParserVersion = "4"
 
 // Upgrade only affected languages on an existing manifest.
 func (f File) ParserVersion() string {
+	if f.Kind == "code" && f.Language == "python" {
+		return "3"
+	}
 	if f.Kind == "code" && (f.Language == "javascript" || f.Language == "typescript") {
 		return ScriptParserVersion
 	}

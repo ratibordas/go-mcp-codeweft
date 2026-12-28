@@ -66,6 +66,22 @@ func TestPythonPackageAliases(t *testing.T) {
 	wantLocation(t, result, "tests/test_order.py", "tests.test_order.test_order", 2)
 }
 
+func TestPythonParametersHideImports(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"service.py": "def send(): pass\n",
+		"api.py":     "from service import send\ndef plain(send): send()\ndef typed(send: Callable = None): send()\ndef direct(): send()\n",
+	})
+	client := directIndexClient(t, root, testutil.NewFakeStore())
+	result := symbolImpact(t, client, "service.send")
+	wantLocation(t, result, "api.py", "api.direct", 4)
+	for _, m := range result.Matches {
+		if m.Symbol == "api.plain" || m.Symbol == "api.typed" {
+			t.Fatalf("parameter resolved as import: %+v", m)
+		}
+	}
+}
+
 func TestPythonAliasScope(t *testing.T) {
 	root := t.TempDir()
 	sourceFiles(t, root, map[string]string{

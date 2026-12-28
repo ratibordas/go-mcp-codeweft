@@ -52,6 +52,9 @@ func (m *module) local(n *ts.Node) string {
 	name := m.text(n)
 	first, _, _ := strings.Cut(name, ".")
 	if alias, ok := m.aliases[first]; ok {
+		if alias == "" {
+			return ""
+		}
 		return alias + strings.TrimPrefix(name, first)
 	}
 	return m.name + "." + name
