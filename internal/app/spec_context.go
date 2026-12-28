@@ -208,8 +208,12 @@ func (ws *Workspace) walkSpec(ctx context.Context, scopes []specScope, hits []co
 					}
 				}
 			}
-			direct := s.graph.Impact(c.ID, graph.Both, 1)
-			for _, m := range mergeFlow(append([]core.Candidate{c}, direct.Matches...), s.graph.FlowHints(ctx, c, 2))[1:] {
+			direct, cut := s.graph.SpecNeighbors(c)
+			p.out.Budget.Truncated = p.out.Budget.Truncated || cut
+			for _, m := range mergeFlow(append([]core.Candidate{c}, direct...), s.graph.FlowHints(ctx, c, 2))[1:] {
+				if m.Resolution == "inferred" && testLocation(m.Path) {
+					continue
+				}
 				if m.Symbol == "" || m.FileHash == "" || m.Type == "file" || m.Type == "package" || m.Relation == "contains" || m.Relation == "imports" || m.Resolution == "unresolved" {
 					continue
 				}
@@ -251,9 +255,7 @@ func priority(c core.Candidate) int {
 		return 9
 	case c.Flow == "group_key":
 		return 8
-	case c.Relation == "file_model":
-		return 7
-	case c.Relation == "http_candidate" || c.Resolution == "manual":
+	case c.Relation == "file_model" || c.Relation == "http_candidate" || c.Resolution == "manual":
 		return 7
 	case testLocation(c.Path):
 		return 1

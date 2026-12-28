@@ -209,3 +209,20 @@ func (g *Graph) SpecSeeds(ctx context.Context, terms []string, hits []core.Evide
 	}
 	return out, len(g.order) > limit
 }
+
+// SpecNeighbors bounds the adjacency work before sorting. The original graph
+// remains immutable. For a hub, keep the other direction and mark the gap.
+func (g *Graph) SpecNeighbors(c core.Candidate) ([]core.Candidate, bool) {
+	const capEdges = 1024
+	in, out := len(g.in[c.ID]), len(g.out[c.ID])
+	switch {
+	case in > capEdges && out > capEdges:
+		return nil, true
+	case in > capEdges:
+		return g.Impact(c.ID, Downstream, 1).Matches, true
+	case out > capEdges:
+		return g.Impact(c.ID, Upstream, 1).Matches, true
+	default:
+		return g.Impact(c.ID, Both, 1).Matches, false
+	}
+}

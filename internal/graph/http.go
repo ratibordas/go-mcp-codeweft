@@ -166,6 +166,11 @@ func (g *Graph) InferHTTP(peer *Graph, origin core.Candidate, direction string, 
 		return id == origin.ID || origin.Type == "file" && g.unitsByID[id].Path == origin.Path
 	}
 	link := func(client, server *Graph, dir string, ops []Operation) {
+		// The reverse path can only resolve a server declaration. Avoid
+		// enumerating every client URL for ordinary workflow nodes.
+		if origin.Type != "file" && len(g.http.byID[origin.ID]) == 0 && (dir == Downstream || len(ops) == 0) {
+			return
+		}
 		byKey := map[string][]string{}
 		for _, op := range ops {
 			key := operation(op.Method, op.Path)

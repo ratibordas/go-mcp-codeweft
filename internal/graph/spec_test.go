@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -67,5 +68,19 @@ func TestSpecWorkflowExpansion(t *testing.T) {
 	got, _ := web.SpecSeeds(t.Context(), []string{"workspace", "user", "charge"}, nil, func(string) bool { return false }, "order")
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
 		t.Fatal(got)
+	}
+}
+
+func TestSpecNeighborsSkipsOversizedDirections(t *testing.T) {
+	units := []core.CodeUnit{{ID: "a"}, {ID: "b"}}
+	edges := []core.CodeEdge{{SourceID: "a", TargetID: "b", Relation: "calls"}}
+	for i := range 1025 {
+		edges = append(edges, core.CodeEdge{SourceID: fmt.Sprint(i), TargetID: "a", Relation: "calls"})
+	}
+	g := New(units, edges)
+	origin, _ := g.Lookup("a")
+	neighbors, cut := g.SpecNeighbors(origin)
+	if !cut || len(neighbors) != 1 || neighbors[0].ID != "b" {
+		t.Fatal(cut, neighbors)
 	}
 }

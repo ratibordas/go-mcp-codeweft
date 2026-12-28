@@ -82,3 +82,47 @@ func TestSpecContextWorkspace(t *testing.T) {
 		t.Fatal("called a provider")
 	}
 }
+
+func TestSpecContextFlowAndConcurrentClients(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"orders.py": "class Batch:\n    def key(self, row): return row.account\n    def add(self, row):\n        k = self.key(row)\n        return self.groups.get(k)\n\ndef collect(row):\n    bucket = Batch()\n    bucket.add(row)\n",
+	})
+	client := workspaceClient(t, map[string]string{"api": root})
+	params := &mcp.CallToolParams{Name: "spec_context", Arguments: map[string]any{"repository_ids": []string{"api"}, "question": "collect orders"}}
+	get := func() string {
+		r, err := client.CallTool(t.Context(), params)
+		if err != nil || r.IsError {
+			t.Errorf("query failed %v %v", err, r)
+			return ""
+		}
+		text := r.Content[0].(*mcp.TextContent).Text
+		if strings.Contains(text, "hash=") || !strings.Contains(text, "flow=group_key") || !strings.Contains(text, "orders.Batch.key") || !strings.Contains(text, "api/test") {
+			t.Error(text)
+		}
+		return text
+	}
+	get()
+	want := get()
+	done := make(chan string, 4)
+	for range cap(done) {
+		go func() { done <- get() }()
+	}
+	for range cap(done) {
+		if got := <-done; got != want {
+			t.Errorf("inconsistent concurrent result: %s", got)
+		}
+	}
+}
+
+func TestSpecContextParsedContract(t *testing.T) {
+	web, api := t.TempDir(), t.TempDir()
+	sourceFiles(t, web, map[string]string{"orders.ts": "export function listOrders(){return fetch('/api/orders')}\n"})
+	sourceFiles(t, api, map[string]string{"app/api/orders/route.ts": "export function GET(){}\n"})
+	client := workspaceClient(t, map[string]string{"web": web, "api": api}, map[string]string{"consumer": "web", "provider": "api", "method": "GET", "route": "/api/orders"})
+	var got app.SpecContext
+	callTool(t, client, "spec_context", map[string]any{"repository_ids": []string{"web", "api"}, "question": "list orders"}, &got)
+	if !slices.ContainsFunc(got.Links, func(l app.SpecLink) bool { return l.Resolution == "contract" && l.Relation == "fetches" }) || slices.Contains(got.Coverage.Missing, "web/contract") {
+		t.Fatal(got)
+	}
+}
