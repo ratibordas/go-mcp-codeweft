@@ -783,7 +783,7 @@ func extractHeritage(file *syntaxFile, identity *catalog, bindings map[string]im
 func extractCalls(file *syntaxFile, identity *catalog, bindings map[string]importBinding, out *fileOutput, req Request, hashes map[string]string) []string {
 	warnings := []string{}
 	for _, declaration := range identity.declarations[file.path] {
-		if !declaration.callable || declaration.callNode == nil {
+		if (!declaration.callable && declaration.kind != "handler") || declaration.callNode == nil {
 			continue
 		}
 		warnings = append(warnings, callsInNode(file, declaration.callNode, declaration.callNode.Id(), declaration.id, declaration.owner, identity, bindings, out, req, hashes)...)
@@ -796,18 +796,16 @@ func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourc
 	warnings := []string{}
 	var visit func(*tree_sitter.Node)
 	visit = func(node *tree_sitter.Node) {
-		if node.Id() != rootID && isCallableBoundary(node.Kind()) {
-			// Attribute fetches in inline callbacks to their enclosing declaration.
-			// Keep ordinary call resolution within its original lexical boundary.
-			if node.Parent().Kind() == "arguments" {
-				walkNamed(node, func(child *tree_sitter.Node) bool {
-					if child.Kind() == "call_expression" {
-						out.handleFetch(file, root, child, sourceID, bindings, req, hashes)
-					}
-					return true
-				})
-			}
+		// Inline callbacks are part of the enclosing operation. Preserve the
+		// ancestor chain so shadowed parameters still suppress false calls.
+		if node.Id() != rootID && isCallableBoundary(node.Kind()) && node.Parent().Kind() != "arguments" {
 			return
+		}
+		if node.Id() != rootID && root.Kind() == "program" && node.Kind() == "variable_declarator" {
+			if _, methods := next.Path(file.path); methods && next.Method(fieldText(node, "name", file.source)) &&
+				node.Parent().Parent() != nil && node.Parent().Parent().Kind() == "export_statement" {
+				return // traversed under the handler above
+			}
 		}
 		if node.Kind() == "class_declaration" || node.Kind() == "abstract_class_declaration" {
 			if node.Id() != rootID {

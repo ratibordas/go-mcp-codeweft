@@ -12,6 +12,26 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/testutil"
 )
 
+func TestNextMultilineAliasAndWrappedCallback(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"app/api/orders/route.ts": "import {save} from './store'\nexport const POST = withAuth(async () => deadline(() => save()))\nfunction read() {}\nexport {\n read as GET\n}\n",
+		"app/api/orders/store.ts": "export function save() {}\n",
+		"other.ts":                "import {save} from './app/api/orders/store'\nexport function other(){ wrap(save => save()) }\n",
+	})
+	client := directIndexClient(t, root, testutil.NewFakeStore())
+	get := symbolImpact(t, client, "GET /api/orders")
+	if get.Origin.StartLine != 4 || get.Origin.EndLine != 6 || !(core.Evidence{Path: get.Origin.Path, Symbol: get.Origin.Symbol, StartLine: 4, EndLine: 6}).MatchesRange([]string{"", "", "", "export {", " read as GET", "}"}) {
+		t.Fatalf("bad export %+v", get)
+	}
+	wantLocation(t, symbolImpact(t, client, "POST /api/orders"), "app/api/orders/store.ts", "save", 1)
+	for _, m := range symbolImpact(t, client, "save").Matches {
+		if m.Symbol == "other" {
+			t.Fatal("shadowed callback linked")
+		}
+	}
+}
+
 func TestNextParserUpgrade(t *testing.T) {
 	root := t.TempDir()
 	store := testutil.NewFakeStore()

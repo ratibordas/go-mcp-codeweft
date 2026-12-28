@@ -40,7 +40,13 @@ func (c *catalog) nextRoutes(file *syntaxFile, out *fileOutput, req Request, has
 			if handler.defaultExport {
 				name = "default"
 			}
-			register(name, handler, handler.node)
+			statement := handler.node
+			for statement.Parent() != nil && statement.Kind() != "export_statement" {
+				statement = statement.Parent()
+			}
+			if statement.Kind() == "export_statement" {
+				register(name, handler, statement)
+			}
 		}
 	}
 	root := file.tree.RootNode()
@@ -57,7 +63,7 @@ func (c *catalog) nextRoutes(file *syntaxFile, out *fileOutput, req Request, has
 			if name == "" {
 				name = fieldText(spec, "name", file.source)
 			}
-			register(name, c.exported(file.path, name, map[string]bool{}), spec)
+			register(name, c.exported(file.path, name, map[string]bool{}), node)
 		}
 	}
 }
