@@ -16,10 +16,11 @@ const (
 )
 
 type Match struct {
-	Unit     core.CodeUnit
-	Distance int
-	Relation string
-	Path     string
+	Direction, Resolution string
+	Unit                  core.CodeUnit
+	Distance              int
+	Relation              string
+	Path                  string
 }
 
 type Graph struct {
@@ -138,7 +139,7 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 			seen[step.id] = nextDistance
 			queue = append(queue, walk{id: step.id, distance: nextDistance})
 			if unit, exists := g.unitsByID[step.id]; exists {
-				matches[step.id] = Match{Unit: unit, Distance: nextDistance, Relation: step.edge.Relation, Path: step.edge.Path}
+				matches[step.id] = Match{Direction: direction, Resolution: step.edge.Resolution, Unit: unit, Distance: nextDistance, Relation: step.edge.Relation, Path: step.edge.Path}
 			}
 		}
 	}
@@ -153,6 +154,15 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 		return result[i].Distance < result[j].Distance
 	})
 	return result
+}
+
+// Lookup resolves an unambiguous declaration without traversing its edges.
+func (g *Graph) Lookup(symbol string) (core.Candidate, bool) {
+	id, warning := g.resolve(symbol)
+	if warning != "" {
+		return core.Candidate{}, false
+	}
+	return candidate(g.unitsByID[id], ""), true
 }
 
 func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactResult {
@@ -174,6 +184,7 @@ func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactRes
 	result.Origin = candidate(origin, "")
 	for _, match := range g.Neighbors([]string{id}, direction, depth) {
 		item := candidate(match.Unit, match.Relation)
+		item.Direction, item.Resolution = match.Direction, match.Resolution
 		item.Match = fmt.Sprintf("graph_distance_%d", match.Distance)
 		result.Matches = append(result.Matches, item)
 	}

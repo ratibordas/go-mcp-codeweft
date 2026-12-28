@@ -18,6 +18,7 @@ import (
 )
 
 type ledger struct {
+	paths          []string
 	locations      map[string]core.Candidate
 	refs           map[string]core.Candidate
 	nextRef        int
@@ -156,7 +157,7 @@ func (s *Service) searchCode(ctx context.Context, raw json.RawMessage, l *ledger
 	if input.Query == "" {
 		return searchObservation{}, errors.New("query is required")
 	}
-	paths, err := cleanPaths(input.Paths)
+	paths, err := l.searchPaths(input.Paths)
 	if err != nil {
 		return searchObservation{}, err
 	}
@@ -168,48 +169,19 @@ func (s *Service) searchCode(ctx context.Context, raw json.RawMessage, l *ledger
 	}
 	paths = expandPaths(paths, s.cfg.Index.Manifest())
 	limit := bounded(input.Limit, 8, 16)
-	var items []core.Candidate
-	if l.strictCoverage && !l.expandedSearch {
-		l.expandedSearch = true
-		baseQuery := input.Query + " controller service repository dto"
-		items, err = s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, baseQuery, baseQuery, paths, 8)
-		if err != nil {
-			return searchObservation{}, err
-		}
-		anchor := changeSetAnchor(items)
-		l.anchor = anchor
-		for _, query := range []string{
-			anchor + " route GET /failed controllers Api.init",
-			anchor + " controller interface webhookManagementService",
-			anchor + " repository interface WebhookDeliveryRepository",
-			anchor + " delivery_test.go test mock MockWebhookDeliveryRepository",
-			anchor + " dependency wiring cmd server app webhook NewService WebhookDeliveryRepo",
-		} {
-			found, searchErr := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, query, paths, 8)
-			if searchErr != nil {
-				return searchObservation{}, searchErr
-			}
-			for index := range found {
-				if found[index].EndLine-found[index].StartLine+1 > 80 {
-					found[index] = sourcePreview(found[index], query)
-				}
-			}
-			items = mergeCandidates(found[:min(len(found), 4)], items, 32)
-		}
+	if l.strictCoverage {
 		limit = 32
-	} else {
-		var searchErr error
-		items, searchErr = s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, input.Query, input.Query, paths, limit)
-		if searchErr != nil {
-			return searchObservation{}, searchErr
-		}
-		items, searchErr = s.expandImpactCandidates(ctx, l, paths, items)
-		if searchErr != nil {
-			return searchObservation{}, searchErr
-		}
-		if l.command == "impact_analysis" {
-			limit = 40
-		}
+	}
+	items, err := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, input.Query, input.Query, paths, limit)
+	if err != nil {
+		return searchObservation{}, err
+	}
+	items, err = s.expandImpactCandidates(ctx, l, paths, items)
+	if err != nil {
+		return searchObservation{}, err
+	}
+	if l.command == "impact_analysis" {
+		limit = 40
 	}
 	docs, docErr := s.cfg.Store.SearchDocsFTS(ctx, s.cfg.ProjectID, input.Query, paths, limit)
 	warnings := append([]string(nil), syncResult.Warnings...)
@@ -239,31 +211,6 @@ func (s *Service) searchCode(ctx context.Context, raw json.RawMessage, l *ledger
 	return searchObservation{Generation: syncResult.Generation, Results: items, Warnings: warnings}, nil
 }
 
-func changeSetAnchor(items []core.Candidate) string {
-	for _, required := range []string{"faileddeliver", "failed"} {
-		for _, candidate := range items {
-			parts := strings.Split(candidate.Symbol, ".")
-			name := parts[len(parts)-1]
-			if strings.Contains(strings.ToLower(name), required) {
-				return name
-			}
-		}
-	}
-	for _, candidate := range items {
-		parts := strings.Split(candidate.Symbol, ".")
-		name := parts[len(parts)-1]
-		lower := strings.ToLower(name)
-		if strings.Contains(lower, "list") || strings.Contains(lower, "get") {
-			return name
-		}
-	}
-	if len(items) != 0 {
-		parts := strings.Split(items[0].Symbol, ".")
-		return parts[len(parts)-1]
-	}
-	return "endpoint"
-}
-
 func (s *Service) searchDocs(ctx context.Context, raw json.RawMessage, l *ledger, sink core.ProgressSink) (searchObservation, error) {
 	var input searchInput
 	if err := decodeStrict(raw, &input); err != nil {
@@ -273,7 +220,7 @@ func (s *Service) searchDocs(ctx context.Context, raw json.RawMessage, l *ledger
 	if input.Query == "" {
 		return searchObservation{}, errors.New("query is required")
 	}
-	paths, err := cleanPaths(input.Paths)
+	paths, err := l.searchPaths(input.Paths)
 	if err != nil {
 		return searchObservation{}, err
 	}
@@ -365,8 +312,14 @@ func (s *Service) graphNeighbors(ctx context.Context, raw json.RawMessage, l *le
 	if len(impact.Warnings) != 0 {
 		return searchObservation{}, errors.New(impact.Warnings[0])
 	}
+	if !inScope(impact.Origin.Path, l.paths) {
+		return searchObservation{}, errors.New("origin outside requested scope")
+	}
 	items := []core.Candidate{impact.Origin}
 	for _, candidate := range impact.Matches {
+		if !inScope(candidate.Path, l.paths) {
+			continue
+		}
 		if !input.IncludeStructural && (candidate.Type == "file" || candidate.Type == "package" || candidate.Relation == "contains" || candidate.Relation == "imports") {
 			continue
 		}
@@ -400,14 +353,7 @@ func (s *Service) expandImpactCandidates(ctx context.Context, l *ledger, paths [
 	}
 	l.expandedSearch = true
 	anchor := l.anchor
-	for _, query := range []string{
-		anchor + " controller interface",
-		anchor + " repository interface",
-		"Test " + anchor + " webhook delivery test",
-		anchor + " MockWebhookDeliveryRepository",
-		anchor + " route GET endpoint",
-		anchor + " dependency wiring webhook NewService WebhookDeliveryRepo",
-	} {
+	for _, query := range []string{anchor + " interface mock test", anchor + " route registration constructor wiring"} {
 		found, err := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, query, paths, 8)
 		if err != nil {
 			return nil, err
@@ -420,6 +366,22 @@ func (s *Service) expandImpactCandidates(ctx context.Context, l *ledger, paths [
 		items = mergeCandidates(found[:min(len(found), 3)], items, 40)
 	}
 	return items, nil
+}
+
+func (l *ledger) searchPaths(input []string) ([]string, error) {
+	if len(input) == 0 {
+		return l.paths, nil
+	}
+	paths, err := cleanPaths(input)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range paths {
+		if !inScope(p, l.paths) {
+			return nil, errors.New("path outside requested scope")
+		}
+	}
+	return paths, nil
 }
 
 func cleanPaths(values []string) ([]string, error) {
@@ -441,6 +403,9 @@ func cleanPaths(values []string) ([]string, error) {
 
 func cleanPath(value string) (string, error) {
 	value = strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
+	if strings.Contains(value, ":") || strings.ContainsRune(value, 0) || strings.Contains("/"+value+"/", "/../") {
+		return "", fmt.Errorf("invalid project-relative path %q", value)
+	}
 	cleaned := path.Clean(value)
 	if value == "" || cleaned == "." || path.IsAbs(cleaned) || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return "", fmt.Errorf("invalid project-relative path %q", value)

@@ -53,21 +53,29 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		return closeOnError(err)
 	}
 	models := ollama.New(cfg.Ollama, nil)
+	var embedder core.Embedder = models
+	if cfg.Mode == "direct" {
+		embedder = nil
+	}
 	idx := indexer.New(indexer.Config{
 		ProjectID: projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
-		Store: indexer.NewStoreAdapter(database), Embedder: models,
+		TextOnly: cfg.Mode == "direct", Store: indexer.NewStoreAdapter(database), Embedder: embedder,
 	})
 	if err := idx.Initialize(ctx); err != nil {
 		return closeOnError(err)
 	}
 	retriever := retrieval.New(retrieval.Config{
-		ProjectID: projectID, Freshener: idx, Store: database, Embedder: models,
+		ProjectID: projectID, Freshener: idx, Store: database, Embedder: embedder,
 		GraphDepth: cfg.Retrieval.GraphDepth, MaxTokens: cfg.Retrieval.MaxTokens,
 	})
-	modelAgent := agent.New(agent.Config{
-		ProjectID: projectID, Root: cfg.ProjectRoot, Chat: models, Index: idx, Store: database, Embedder: models,
+	agentCfg := agent.Config{
+		ProjectID: projectID, Root: cfg.ProjectRoot, Chat: models, Index: idx, Store: database, Embedder: embedder,
 		MaxTokens: cfg.Retrieval.MaxTokens, ContextTokens: cfg.Ollama.ContextTokens,
-	})
+	}
+	if cfg.Mode == "direct" {
+		agentCfg.Direct = retriever
+	}
+	modelAgent := agent.New(agentCfg)
 	return &App{ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, Agent: modelAgent, InitialMode: initialMode(idx.Manifest())}, nil
 }
 

@@ -19,7 +19,7 @@ const (
 var (
 	quotedTerm  = regexp.MustCompile(`["']([^"']+)["']`)
 	headingTerm = regexp.MustCompile(`(?:\b[A-Z][A-Za-z0-9_-]*\s+){1,}[A-Z][A-Za-z0-9_-]*\b`)
-	termToken   = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*`)
+	termToken   = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|[\p{L}_][\p{L}0-9_]*`)
 	routeCall   = regexp.MustCompile("(?i)\\.(?:group|get|post|patch|delete|put)\\(\\s*[\"'`]/")
 )
 
@@ -28,7 +28,7 @@ var searchStopwords = map[string]bool{
 	"find": true, "from": true, "implementation": true, "into": true, "location": true,
 	"locations": true, "method": true, "methods": true, "project": true, "relevant": true,
 	"repository": true, "return": true, "service": true, "services": true, "that": true,
-	"the": true, "this": true, "where": true, "with": true,
+	"change": true, "through": true, "trace": true, "wiring": true, "persistence": true, "post": true, "patch": true, "the": true, "this": true, "where": true, "with": true,
 }
 
 var searchQualifiers = map[string]bool{
@@ -53,10 +53,7 @@ func extractTerms(question string) []string {
 	for _, match := range quotedTerm.FindAllStringSubmatch(question, -1) {
 		add(match[1])
 	}
-	if strings.Contains(strings.ToLower(question), "вебхук") {
-		add("webhook")
-		add("webhooks")
-	}
+
 	for _, heading := range headingTerm.FindAllString(question, -1) {
 		add(heading)
 	}
@@ -115,6 +112,10 @@ func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
 		result = append(result, candidate)
 	}
 	sort.SliceStable(result, func(i, j int) bool {
+		exact := func(c core.Candidate) bool { return c.Match == "exact_path" || c.Match == "exact_symbol" }
+		if exact(result[i]) != exact(result[j]) {
+			return exact(result[i])
+		}
 		if result[i].Score != result[j].Score {
 			return result[i].Score > result[j].Score
 		}
@@ -123,6 +124,12 @@ func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
 		}
 		if result[i].StartLine != result[j].StartLine {
 			return result[i].StartLine < result[j].StartLine
+		}
+		if result[i].EndLine != result[j].EndLine {
+			return result[i].EndLine < result[j].EndLine
+		}
+		if result[i].Symbol != result[j].Symbol {
+			return result[i].Symbol < result[j].Symbol
 		}
 		return result[i].ID < result[j].ID
 	})
@@ -251,6 +258,10 @@ func filterRouteIntent(candidates []core.Candidate, terms []string) []core.Candi
 	if !routeIntent(terms) {
 		return candidates
 	}
+	return matchSubjects(candidates, terms)
+}
+
+func matchSubjects(candidates []core.Candidate, terms []string) []core.Candidate {
 	subjects := []string{}
 	for _, term := range terms {
 		lower := strings.ToLower(term)
@@ -264,7 +275,7 @@ func filterRouteIntent(candidates []core.Candidate, terms []string) []core.Candi
 	result := make([]core.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		for _, subject := range subjects {
-			if subjectMatch(candidate, subject) {
+			if subject == candidate.Symbol || strings.HasSuffix(candidate.Symbol, "."+subject) || subjectMatch(candidate, subject) {
 				result = append(result, candidate)
 				break
 			}
@@ -333,7 +344,10 @@ func withinCandidateBudget(candidates []core.Candidate, budget int) []core.Candi
 	used := 0
 	result := make([]core.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		tokens := (utf8.RuneCountInString(candidate.Content) + 3) / 4
+		if len(result) >= 256 {
+			break
+		}
+		tokens := (len(candidate.Content) + 3) / 4
 		if used+tokens > budget {
 			continue
 		}

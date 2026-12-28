@@ -41,3 +41,17 @@ The [benchmark tests](../../../internal/benchmark/benchmark_test.go) reject a 10
 Run `go test -count=1 -v ./internal/benchmark -run Frozen` against [delivery](../../../testdata/benchmark/delivery.json), [renamed parcel](../../../testdata/benchmark/parcel.json) and [library](../../../testdata/benchmark/library.json). Each adjacent module passed its own tests. One serial local parse and range check per fixture found 14 declarations covering all 12 required locations in 538, 503 and 543 ms respectively. These are oracle checks. Task 1.3 still needs matched targeted reads and current model-first sessions with full client telemetry.
 
 `go test -tags integration ./...` passed on disposable ClickHouse 26.8.1.2041. Scoring reads the active manifest once per answer and hashes each cited file once within a rooted filesystem. The scoring path adds no store queries, writes, locks, schema or rollout changes.
+
+## Stage 2 verification
+
+The public MCP tests exercised all four typed tools, a cancelled refresh, two simultaneous scoped reads, deleted and changed files, stale candidate hashes, pending files, symlink rejection, inferred edge direction, invalid refinement refs, legacy validation and a 256-token payload with gaps. The ClickHouse integration test checks each of 12 required role and symbol pairs in English and Russian on three independent Go fixtures, with an HTTP server that fails any model request. All six searches passed.
+
+On isolated copies, the existing direct benchmark reported no failures, stale ranges or budget violations. Each row includes one full index and 30 warm retrievals.
+
+| Public project | Index ms | Warm p95 ms |
+| --- | ---: | ---: |
+| delivery | 2406 | 158 |
+| parcel | 1507 | 118 |
+| library | 1347 | 120 |
+
+The regular and race-enabled MCP tests used one disposable local ClickHouse database. Direct search reuses two parallel lexical queries after delta synchronization, with up to 50 results each and the existing 5,000-row code pool. The default driver pool permits 10 open connections. Graph resolution stays in memory. Verification reads each selected file once per pass under a 32 MiB cap. There is no new migration, transaction or publication lock. The existing manifest-last writer remains in use. Cross-process contention, large-project load and complete hosted token counts remain unverified. Disable direct mode to return to legacy behavior.

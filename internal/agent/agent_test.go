@@ -25,7 +25,7 @@ func TestCommandsRunThroughModelAndReturnTypedResults(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "a.go"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		candidate := core.Candidate{Type: "function", Language: "go", Extension: ".go", Path: "a.go", Symbol: "p.Run", StartLine: 1, EndLine: 2, Content: "func Run() {\n}"}
+		candidate := core.Candidate{FileHash: fileState("a.go", ".go", data).Hash, Type: "function", Language: "go", Extension: ".go", Path: "a.go", Symbol: "p.Run", StartLine: 1, EndLine: 2, Content: "func Run() {\n}"}
 		index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{"a.go": fileState("a.go", ".go", data)}}
 		chat := scriptedChat(
 			call("search_code", `{"query":"Run"}`),
@@ -56,8 +56,8 @@ func TestCommandsRunThroughModelAndReturnTypedResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		units := []core.CodeUnit{
-			{ID: "a", Name: "A", QualifiedName: "p.A", Kind: "function", Path: "a.go", StartLine: 1, EndLine: 2},
-			{ID: "b", Name: "B", QualifiedName: "p.B", Kind: "function", Path: "b.go", StartLine: 3, EndLine: 4},
+			{FileHash: fileState("a.go", ".go", a).Hash, ID: "a", Name: "A", QualifiedName: "p.A", Kind: "function", Path: "a.go", StartLine: 1, EndLine: 2},
+			{FileHash: fileState("b.go", ".go", b).Hash, ID: "b", Name: "B", QualifiedName: "p.B", Kind: "function", Path: "b.go", StartLine: 3, EndLine: 4},
 		}
 		index := &fakeIndex{
 			generation: 5,
@@ -122,9 +122,7 @@ func TestStrictChangeSetRequested(t *testing.T) {
 	if strictChangeSetRequested("Where is this endpoint?") {
 		t.Fatal("ordinary search was classified as a strict change set")
 	}
-	if string(strictChangeSetCommand(question).submitSchema) != string(changeSetSubmitSchema) {
-		t.Fatal("strict change set schema was not selected")
-	}
+
 }
 
 func TestCompactConversationDropsOnlyConsumedSource(t *testing.T) {
@@ -166,7 +164,7 @@ func TestOnlyFinalTurnForcesSubmission(t *testing.T) {
 	}
 	responses = append(responses, ollama.ChatResponse{Message: ollama.Message{Role: "assistant", Content: `{"locations":[{"ref":"L1"}]}`}})
 	chat := scriptedChat(responses...)
-	candidate := core.Candidate{Path: "a.go", Symbol: "p.Run", Language: "go", Extension: ".go", StartLine: 3, EndLine: 3, Content: "func Run() {}"}
+	candidate := core.Candidate{FileHash: fileState("a.go", ".go", data).Hash, Path: "a.go", Symbol: "p.Run", Language: "go", Extension: ".go", StartLine: 3, EndLine: 3, Content: "func Run() {}"}
 	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{"a.go": fileState("a.go", ".go", data)}}
 	service := New(Config{ProjectID: "p", Root: root, Chat: chat, Index: index, Store: &fakeStore{code: []core.Candidate{candidate}}})
 
@@ -206,28 +204,6 @@ func TestObservedCandidateDeduplicatesBoundedSymbols(t *testing.T) {
 	}
 }
 
-func TestChangeSetAnchorPrefersEndpointMethod(t *testing.T) {
-	items := []core.Candidate{
-		{Symbol: "controllers.WebhookController.GetWebhook"},
-		{Symbol: "webhook.Service.ListFailedDeliveries"},
-	}
-	if got := changeSetAnchor(items); got != "ListFailedDeliveries" {
-		t.Fatalf("anchor = %q", got)
-	}
-}
-
-func TestCoverageRefsReplaceInvalidModelSelection(t *testing.T) {
-	ledger := newLedger()
-	ledger.anchor = "ListFailedDeliveries"
-	wrong := ledger.record(core.Candidate{Type: "method", Path: "internal/infrastructure/repository/webhook_delivery.go", Symbol: "repository.webhookDeliveryRepository.MarkFailed", StartLine: 1, EndLine: 1})
-	right := ledger.record(core.Candidate{Type: "method", Path: "internal/infrastructure/repository/webhook_delivery.go", Symbol: "repository.webhookDeliveryRepository.ListFailed", StartLine: 2, EndLine: 2})
-
-	refs := selectCoverageRefs("repository", []string{wrong.Ref}, ledger, 1)
-	if len(refs) != 1 || refs[0] != right.Ref {
-		t.Fatalf("refs = %v, want [%s]", refs, right.Ref)
-	}
-}
-
 func TestMergeCandidatesKeepsTargetedDuplicate(t *testing.T) {
 	targeted := core.Candidate{ID: "same", Content: "targeted"}
 	broad := core.Candidate{ID: "same", Content: "broad"}
@@ -260,7 +236,7 @@ func TestValidateContextKeepsVerifiedSubset(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.go"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	candidate := core.Candidate{Path: "a.go", Symbol: "p.Run", Language: "go", Extension: ".go", StartLine: 3, EndLine: 3}
+	candidate := core.Candidate{FileHash: fileState("a.go", ".go", data).Hash, Path: "a.go", Symbol: "p.Run", Language: "go", Extension: ".go", StartLine: 3, EndLine: 3}
 	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{"a.go": fileState("a.go", ".go", data)}}
 	service := New(Config{Root: root, Index: index})
 	state := &runState{started: time.Now(), ledger: newLedger()}
@@ -286,7 +262,7 @@ func TestValidateContextAcceptsSeparateDocumentationCitations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "api.md"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	candidate := core.Candidate{Path: "api.md", Extension: ".md", Language: "markdown", Heading: "API", StartLine: 1, EndLine: 3}
+	candidate := core.Candidate{FileHash: fileState("api.md", ".md", data).Hash, Path: "api.md", Extension: ".md", Language: "markdown", Heading: "API", StartLine: 1, EndLine: 3}
 	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{"api.md": fileState("api.md", ".md", data)}}
 	service := New(Config{Root: root, Index: index})
 	state := &runState{started: time.Now(), ledger: newLedger()}
@@ -321,8 +297,8 @@ func TestValidateImpactKeepsVerifiedMatches(t *testing.T) {
 	state := &runState{started: time.Now(), ledger: newLedger()}
 	state.ledger.investigated = true
 	state.ledger.generation = 5
-	state.ledger.record(core.Candidate{Path: "a.go", Symbol: "p.A", StartLine: 3, EndLine: 3})
-	state.ledger.record(core.Candidate{Path: "b.go", Symbol: "p.B", StartLine: 3, EndLine: 3})
+	state.ledger.record(core.Candidate{FileHash: index.manifest["a.go"].Hash, Path: "a.go", Symbol: "p.A", StartLine: 3, EndLine: 3})
+	state.ledger.record(core.Candidate{FileHash: index.manifest["b.go"].Hash, Path: "b.go", Symbol: "p.B", StartLine: 3, EndLine: 3})
 
 	result, err := service.validateImpact(json.RawMessage(`{"origin_ref":"L1","match_refs":["L2","L999"]}`), state, 3500)
 	if err != nil {

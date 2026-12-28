@@ -2,13 +2,9 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,7 +22,27 @@ func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest,
 	if strings.TrimSpace(request.Question) == "" {
 		return core.ContextResult{}, errors.New("question is required")
 	}
-	result, err := s.run(ctx, strictChangeSetCommand(request.Question), request, sink, func(raw json.RawMessage, state *runState) (any, error) {
+	switch request.Intent {
+	case "":
+		if strictChangeSetRequested(request.Question) {
+			request.Intent = "change"
+		}
+	case "lookup", "change":
+	default:
+		return core.ContextResult{}, errors.New("intent must be lookup or change")
+	}
+	paths, err := cleanPaths(request.Paths)
+	if err != nil {
+		return core.ContextResult{}, err
+	}
+	if err := s.checkScope(paths); err != nil {
+		return core.ContextResult{}, err
+	}
+	request.Paths = paths
+	if s.cfg.Direct != nil {
+		return s.directSearch(ctx, request, sink)
+	}
+	result, err := s.run(ctx, searchCommand, request, sink, func(raw json.RawMessage, state *runState) (any, error) {
 		return s.validateContext(raw, state, requestedTokens(request.MaxTokens, s.cfg.MaxTokens))
 	})
 	if err != nil {
@@ -38,6 +54,25 @@ func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest,
 func (s *Service) Impact(ctx context.Context, request core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
 	if (strings.TrimSpace(request.Symbol) == "") == (strings.TrimSpace(request.Path) == "") {
 		return core.ImpactResult{}, errors.New("exactly one of symbol and path is required")
+	}
+	if request.Depth < 1 || request.Depth > 2 {
+		return core.ImpactResult{}, errors.New("graph depth must be 1 or 2")
+	}
+	if request.Direction != "upstream" && request.Direction != "downstream" && request.Direction != "both" {
+		return core.ImpactResult{}, errors.New("invalid graph direction")
+	}
+	if request.Path != "" {
+		p, err := cleanPath(request.Path)
+		if err != nil {
+			return core.ImpactResult{}, err
+		}
+		if err := s.checkScope([]string{p}); err != nil {
+			return core.ImpactResult{}, err
+		}
+		request.Path = p
+	}
+	if s.cfg.Direct != nil {
+		return s.directImpact(ctx, request, sink)
 	}
 	result, err := s.run(ctx, impactCommand, request, sink, func(raw json.RawMessage, state *runState) (any, error) {
 		return s.validateImpact(raw, state, requestedTokens(request.MaxTokens, s.cfg.MaxTokens))
@@ -51,6 +86,13 @@ func (s *Service) Impact(ctx context.Context, request core.ImpactRequest, sink c
 func (s *Service) Refresh(ctx context.Context, mode indexer.Mode, sink core.ProgressSink) (core.SyncResult, error) {
 	if mode != indexer.Delta && mode != indexer.Full {
 		return core.SyncResult{}, fmt.Errorf("unknown index mode %q", mode)
+	}
+	if s.cfg.Direct != nil {
+		if err := ctx.Err(); err != nil {
+			return core.SyncResult{}, err
+		}
+		result, err := s.cfg.Index.Sync(ctx, mode, sink)
+		return compactSync(result), err
 	}
 	result, err := s.run(ctx, refreshCommand, map[string]string{"mode": string(mode)}, sink, func(raw json.RawMessage, state *runState) (any, error) {
 		var submitted struct{}
@@ -69,6 +111,12 @@ func (s *Service) Refresh(ctx context.Context, mode indexer.Mode, sink core.Prog
 }
 
 func (s *Service) Status(ctx context.Context, sink core.ProgressSink) (core.IndexStatus, error) {
+	if s.cfg.Direct != nil {
+		if err := ctx.Err(); err != nil {
+			return core.IndexStatus{}, err
+		}
+		return compactStatus(s.cfg.Index.Status()), nil
+	}
 	result, err := s.run(ctx, statusCommand, struct{}{}, sink, func(raw json.RawMessage, state *runState) (any, error) {
 		var submitted struct{}
 		if err := decodeStrict(raw, &submitted); err != nil {
@@ -88,7 +136,6 @@ func (s *Service) Status(ctx context.Context, sink core.ProgressSink) (core.Inde
 func (s *Service) validateContext(raw json.RawMessage, state *runState, maxTokens int) (core.ContextResult, error) {
 	var submitted struct {
 		Locations []submittedDocument `json:"locations"`
-		Coverage  map[string][]string `json:"coverage"`
 	}
 	if err := json.Unmarshal(raw, &submitted); err != nil {
 		return core.ContextResult{}, err
@@ -96,41 +143,13 @@ func (s *Service) validateContext(raw json.RawMessage, state *runState, maxToken
 	if !state.ledger.investigated {
 		return core.ContextResult{}, errors.New("repository evidence must be investigated before submit_result")
 	}
-	if state.ledger.strictCoverage {
-		issues := []string{}
-		for _, category := range changeSetCoverage {
-			minimum := 1
-			if category == "dto" {
-				minimum = 3
-			} else if category == "domain" {
-				minimum = 2
-			}
-			refs := selectCoverageRefs(category, submitted.Coverage[category], state.ledger, minimum)
-			submitted.Coverage[category] = refs
-			if len(refs) < minimum {
-				issues = append(issues, fmt.Sprintf("coverage %q requires at least %d refs; valid refs: %s", category, minimum, coverageOptions(category, state.ledger)))
-			}
-		}
-		if len(issues) != 0 {
-			return core.ContextResult{}, errors.New(strings.Join(issues, "; "))
-		}
+	v, err := s.verify(state.ledger.generation, state.ledger.paths, nil)
+	if err != nil {
+		return core.ContextResult{}, err
 	}
-	selections := append([]submittedDocument(nil), submitted.Locations...)
-	for _, category := range changeSetCoverage {
-		minimum := 1
-		if category == "dto" {
-			minimum = 3
-		} else if category == "domain" {
-			minimum = 2
-		}
-		refs := submitted.Coverage[category]
-		if len(refs) < minimum {
-			continue
-		}
-		for _, ref := range refs[:minimum] {
-			selections = append(selections, submittedDocument{Ref: ref})
-		}
-	}
+	defer v.root.Close()
+	unverified := map[string]string{}
+	selections := submitted.Locations
 	evidence := make([]core.Evidence, 0, len(selections))
 	seen := map[string]bool{}
 	codeID, docID := 0, 0
@@ -140,19 +159,21 @@ func (s *Service) validateContext(raw json.RawMessage, state *runState, maxToken
 			state.ledger.warnings = append(state.ledger.warnings, fmt.Sprintf("omitted unknown model ref %q", selected.Ref))
 			continue
 		}
-		if seen[candidate.Ref] {
+		if seen[candidate.Ref] || !inScope(candidate.Path, state.ledger.paths) {
 			continue
 		}
 		seen[candidate.Ref] = true
 		markdown := strings.EqualFold(candidate.Extension, ".md")
-		current, err := s.currentContent(candidate)
-		if err != nil {
-			state.ledger.warnings = append(state.ledger.warnings, "omitted stale model location: "+err.Error())
+		current, ok := v.current(candidate)
+		if !ok {
+			state.ledger.warnings = append(state.ledger.warnings, "omitted stale model location: "+candidate.Path)
+			unverified[roleFor(candidate, candidate.Content)] = "pending"
+			v.markPending(candidate.Path)
 			continue
 		}
 		item := core.Evidence{
 			Language: candidate.Language, Extension: candidate.Extension, Path: candidate.Path, Symbol: candidate.Symbol,
-			Relation: candidate.Relation, Heading: candidate.Heading, StartLine: candidate.StartLine, EndLine: candidate.EndLine,
+			Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution, Heading: candidate.Heading, StartLine: candidate.StartLine, EndLine: candidate.EndLine,
 		}
 		if markdown {
 			if strings.TrimSpace(selected.Quote) == "" || !strings.Contains(current, selected.Quote) {
@@ -166,92 +187,27 @@ func (s *Service) validateContext(raw json.RawMessage, state *runState, maxToken
 			codeID++
 			item.ID, item.Type = fmt.Sprintf("C%d", codeID), "code"
 		}
+		if state.ledger.strictCoverage {
+			if candidate.Resolution == "inferred" || candidate.Resolution == "unresolved" {
+				unverified[roleFor(candidate, current)] = "uncertain"
+			} else {
+				item.Role = roleFor(candidate, current)
+			}
+		}
 		evidence = append(evidence, item)
 	}
 	if len(evidence) == 0 {
 		return core.ContextResult{}, errors.New("model returned no verified evidence")
 	}
-	status := s.cfg.Index.Status()
-	noun := "locations"
-	if len(evidence) == 1 {
-		noun = "location"
-	}
 	result := core.ContextResult{
-		Summary: fmt.Sprintf("%d current project %s selected by the local model.", len(evidence), noun), Evidence: evidence, Warnings: uniqueStrings(state.ledger.warnings),
-		Freshness: core.Freshness{Generation: state.ledger.generation, State: status.State, Pending: status.Pending},
+		Summary: "Verified locations selected by the local model.", Evidence: evidence, Warnings: uniqueStrings(state.ledger.warnings),
+		Freshness: v.result(),
 		Timing:    timing(state),
 	}
-	result = budgetContext(result, maxTokens)
-	return result, nil
-}
-
-func selectCoverageRefs(category string, selected []string, ledger *ledger, minimum int) []string {
-	refs := make([]string, 0, minimum)
-	seen := map[string]bool{}
-	add := func(ref string) {
-		candidate, ok := ledger.refs[ref]
-		if len(refs) >= minimum || seen[ref] || !ok || !validCoverageRole(category, candidate, ledger.anchor) {
-			return
-		}
-		seen[ref] = true
-		refs = append(refs, ref)
+	if state.ledger.strictCoverage {
+		return budgetChange(result, maxTokens, unverified), nil
 	}
-	for _, ref := range selected {
-		add(ref)
-	}
-	for number := 1; number <= ledger.nextRef && len(refs) < minimum; number++ {
-		add(fmt.Sprintf("L%d", number))
-	}
-	return refs
-}
-
-func coverageOptions(category string, ledger *ledger) string {
-	options := []string{}
-	for number := 1; number <= ledger.nextRef && len(options) < 6; number++ {
-		candidate := ledger.refs[fmt.Sprintf("L%d", number)]
-		if validCoverageRole(category, candidate, ledger.anchor) {
-			options = append(options, fmt.Sprintf("%s=%s:%s", candidate.Ref, candidate.Path, candidate.Symbol))
-		}
-	}
-	if len(options) == 0 {
-		return "none observed"
-	}
-	return strings.Join(options, ", ")
-}
-
-func validCoverageRole(category string, candidate core.Candidate, anchor string) bool {
-	filePath := strings.ToLower(candidate.Path)
-	symbol := strings.ToLower(candidate.Symbol)
-	kind := strings.ToLower(candidate.Type)
-	anchor = strings.ToLower(anchor)
-	stem := strings.TrimSuffix(anchor, "deliveries")
-	switch category {
-	case "route":
-		content := strings.ToLower(candidate.Content)
-		return strings.Contains(filePath, "controller") && strings.Contains(content, "/failed") && (strings.Contains(content, ".get(") || strings.Contains(content, "get(\""))
-	case "controller":
-		return strings.Contains(filePath, "controller") && kind == "method" && strings.Contains(symbol, anchor)
-	case "controller_interface":
-		return strings.Contains(filePath, "controller") && kind == "interface"
-	case "service":
-		return strings.Contains(filePath, "/services/") && kind == "method" && strings.Contains(symbol, anchor)
-	case "repository":
-		return strings.Contains(filePath, "/repository/") && kind == "method" && strings.Contains(symbol, stem)
-	case "repository_interface":
-		return kind == "interface" && strings.Contains(symbol, "repository")
-	case "dto":
-		return strings.Contains(filePath, "/dto/")
-	case "domain":
-		return strings.Contains(filePath, "/domain/") && !strings.Contains(filePath, "/mocks/")
-	case "tests":
-		return strings.HasSuffix(filePath, "delivery_test.go")
-	case "mocks":
-		return strings.Contains(filePath, "/mocks/") && kind == "method" && strings.Contains(symbol, stem)
-	case "wiring":
-		content := strings.ToLower(candidate.Content)
-		return strings.HasPrefix(filePath, "cmd/") && (strings.Contains(content, "webhook.newservice") || strings.Contains(content, "newwebhookdeliveryrepository"))
-	}
-	return false
+	return budgetContext(result, maxTokens), nil
 }
 
 func (s *Service) validateImpact(raw json.RawMessage, state *runState, maxTokens int) (core.ImpactResult, error) {
@@ -269,14 +225,20 @@ func (s *Service) validateImpact(raw json.RawMessage, state *runState, maxTokens
 	if err != nil {
 		return core.ImpactResult{}, fmt.Errorf("origin: %w", err)
 	}
-	if _, err := s.currentContent(origin); err != nil {
-		return core.ImpactResult{}, fmt.Errorf("origin: %w", err)
+	v, err := s.verify(state.ledger.generation, nil, nil)
+	if err != nil {
+		return core.ImpactResult{}, err
+	}
+	defer v.root.Close()
+	if _, ok := v.current(origin); !ok {
+		return core.ImpactResult{}, errors.New("impact origin is pending")
 	}
 	matches := make([]core.Candidate, 0, len(submitted.MatchRefs)+5)
 	seen := map[string]bool{}
 	add := func(candidate core.Candidate) {
-		if _, err := s.currentContent(candidate); err != nil {
-			state.ledger.warnings = append(state.ledger.warnings, "omitted stale impact location: "+err.Error())
+		if _, ok := v.current(candidate); !ok {
+			v.markPending(candidate.Path)
+			state.ledger.warnings = append(state.ledger.warnings, "omitted stale impact location: "+candidate.Path)
 			return
 		}
 		if !validImpactCandidate(origin, candidate) {
@@ -299,7 +261,8 @@ func (s *Service) validateImpact(raw json.RawMessage, state *runState, maxTokens
 	for _, candidate := range impactSupplements(origin, state.ledger) {
 		add(candidate)
 	}
-	result := core.ImpactResult{
+	fresh := v.result()
+	result := core.ImpactResult{Freshness: &fresh,
 		Origin: compactCandidate(origin), Matches: matches, Warnings: uniqueStrings(state.ledger.warnings),
 		Generation: state.ledger.generation, Timing: timing(state),
 	}
@@ -332,7 +295,7 @@ func validImpactCandidate(origin, candidate core.Candidate) bool {
 func impactSupplements(origin core.Candidate, ledger *ledger) []core.Candidate {
 	parts := strings.Split(origin.Symbol, ".")
 	anchor := strings.ToLower(parts[len(parts)-1])
-	stem := strings.TrimSuffix(anchor, "deliveries")
+
 	originTest := strings.TrimSuffix(strings.ToLower(origin.Path), ".go") + "_test.go"
 	result := make([]core.Candidate, 0, 5)
 	interfaces, mocks, wiring, tests := 0, 0, 0, 0
@@ -345,10 +308,10 @@ func impactSupplements(origin core.Candidate, ledger *ledger) []core.Candidate {
 		symbol := strings.ToLower(candidate.Symbol)
 		content := strings.ToLower(candidate.Content)
 		switch {
-		case interfaces < 2 && strings.EqualFold(candidate.Type, "interface") && (strings.Contains(symbol, stem) || strings.Contains(content, stem)):
+		case interfaces < 2 && strings.EqualFold(candidate.Type, "interface") && (strings.Contains(symbol, anchor) || strings.Contains(content, anchor)):
 			interfaces++
 			result = append(result, candidate)
-		case mocks == 0 && strings.Contains(filePath, "/mocks/") && strings.EqualFold(candidate.Type, "method") && strings.Contains(symbol, stem):
+		case mocks == 0 && strings.Contains(filePath, "/mocks/") && strings.EqualFold(candidate.Type, "method") && strings.Contains(symbol, anchor):
 			mocks++
 			result = append(result, candidate)
 		case wiring == 0 && strings.HasPrefix(filePath, "cmd/") && strings.Contains(content, "newservice"):
@@ -380,28 +343,8 @@ func (l *ledger) location(ref string) (core.Candidate, error) {
 	return candidate, nil
 }
 
-func (s *Service) currentContent(candidate core.Candidate) (string, error) {
-	state, ok := s.cfg.Index.Manifest()[candidate.Path]
-	if !ok || state.Deleted {
-		return "", fmt.Errorf("path %q is not active", candidate.Path)
-	}
-	data, err := os.ReadFile(filepath.Join(s.cfg.Root, filepath.FromSlash(candidate.Path)))
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.Sum256(data)
-	if hex.EncodeToString(hash[:]) != state.Hash {
-		return "", fmt.Errorf("path %q changed before validation", candidate.Path)
-	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if candidate.StartLine == 0 || candidate.EndLine < candidate.StartLine || int(candidate.EndLine) > len(lines) {
-		return "", fmt.Errorf("invalid active line range for %q", candidate.Path)
-	}
-	return strings.Join(lines[candidate.StartLine-1:candidate.EndLine], "\n"), nil
-}
-
 func compactCandidate(candidate core.Candidate) core.Candidate {
-	return core.Candidate{Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, StartLine: candidate.StartLine, EndLine: candidate.EndLine}
+	return core.Candidate{Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution, StartLine: candidate.StartLine, EndLine: candidate.EndLine}
 }
 
 func timing(state *runState) core.Timing {
@@ -425,19 +368,29 @@ func requestedTokens(requested, fallback int) int {
 }
 
 func budgetContext(result core.ContextResult, requested int) core.ContextResult {
-	result.Budget.Requested = requested
-	for {
-		encoded, _ := json.Marshal(struct {
-			Summary  string          `json:"summary"`
-			Evidence []core.Evidence `json:"evidence"`
-		}{result.Summary, result.Evidence})
-		result.Budget.Used = estimatedTokens(encoded)
-		if result.Budget.Used <= requested || len(result.Evidence) == 0 {
-			break
+	// Count the serialized evidence payload, including compact gap metadata.
+	header, _ := json.Marshal(struct {
+		Summary  string          `json:"summary"`
+		Evidence []core.Evidence `json:"evidence"`
+		Gaps     []core.Gap      `json:"gaps,omitempty"`
+	}{result.Summary, []core.Evidence{}, result.Gaps})
+	used := len(header)
+	kept := []core.Evidence{}
+	for _, item := range result.Evidence {
+		encoded, _ := json.Marshal(item)
+		size := len(encoded)
+		if len(kept) > 0 {
+			size++
 		}
-		result.Budget.Truncated = true
-		result.Evidence = result.Evidence[:len(result.Evidence)-1]
+		if used+size > requested*4 {
+			result.Budget.Truncated = true
+			continue
+		}
+		used += size
+		kept = append(kept, item)
 	}
+	result.Budget.Used, result.Budget.Requested = (used+3)/4, requested
+	result.Evidence = kept
 	return result
 }
 

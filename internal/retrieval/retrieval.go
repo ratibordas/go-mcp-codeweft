@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
+	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
 
 type Freshener interface {
@@ -73,7 +75,8 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 		embedding <- embeddingResult{vectors: vectors, err: embedErr}
 	}()
 	syncResult, err := s.cfg.Freshener.EnsureFresh(ctx, paths, sink)
-	if err != nil {
+	var pending *indexer.FreshnessError
+	if err != nil && !errors.As(err, &pending) {
 		return core.RetrievalResult{}, err
 	}
 	searchPaths := expandPathScopes(paths, s.cfg.Freshener.Manifest())
@@ -123,11 +126,17 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 		result := found[kind]
 		if result.err != nil {
 			if result.kind == "vector" {
+				if s.cfg.Embedder == nil {
+					continue
+				}
 				warnings = append(warnings, "document vector search unavailable: "+result.err.Error())
 			} else {
 				requiredErr = errors.Join(requiredErr, fmt.Errorf("%s search: %w", result.kind, result.err))
 			}
 			continue
+		}
+		if req.Intent == "change" && kind == "code" {
+			result.candidates = matchSubjects(result.candidates, terms)
 		}
 		if len(result.candidates) != 0 {
 			lists = append(lists, result.candidates)
@@ -143,8 +152,13 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	if graphCandidates := expandCandidateGraph(s.cfg.Freshener.Graph(), preliminary, searchPaths, s.cfg.GraphDepth); len(graphCandidates) != 0 {
 		lists = append(lists, graphCandidates)
 	}
+	if req.Intent == "change" {
+		lists = append(lists, referencedTypes(s.cfg.Freshener.Graph(), preliminary, searchPaths))
+	}
 	candidates := rank(lists, terms)
-	candidates = filterRouteIntent(candidates, terms)
+	if req.Intent != "change" {
+		candidates = filterRouteIntent(candidates, terms)
+	}
 	candidates = concreteLocations(candidates)
 	for index := range candidates {
 		candidates[index] = focusCandidate(candidates[index], terms)
@@ -152,7 +166,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	candidates = withinCandidateBudget(candidates, candidateTokenBudget)
 	sort.Strings(warnings)
 	return core.RetrievalResult{
-		Candidates: candidates, Warnings: unique(warnings), Generation: syncResult.Generation,
+		Pending: syncResult.Pending, Candidates: candidates, Warnings: unique(warnings), Generation: syncResult.Generation,
 		Indexing: indexing, Retrieval: time.Since(retrievalStarted),
 	}, nil
 }
@@ -220,6 +234,25 @@ func expandPathScopes(scopes []string, manifest map[string]core.FileState) []str
 }
 
 func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
+	result, err := s.ImpactCandidates(ctx, req, sink)
+	if err != nil {
+		return core.ImpactResult{}, err
+	}
+	result.Origin = impactLocation(result.Origin)
+	for i := range result.Matches {
+		result.Matches[i] = impactLocation(result.Matches[i])
+	}
+	requested := req.MaxTokens
+	if requested == 0 {
+		requested = s.cfg.MaxTokens
+	}
+	result.Matches, result.Budget = budgetImpact(result.Origin, result.Matches, normalizedMaxTokens(requested))
+	return result, nil
+}
+
+// ImpactCandidates preserves the active hashes for validation before budgeting.
+// Its candidates contain source and must never be sent directly to clients.
+func (s *Service) ImpactCandidates(ctx context.Context, req core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
 	started := time.Now()
 	if s == nil || s.cfg.Freshener == nil {
 		return core.ImpactResult{}, errors.New("retrieval service is not configured")
@@ -247,7 +280,8 @@ func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.
 		return core.ImpactResult{}, errors.New("graph depth must be 1 or 2")
 	}
 	syncResult, err := s.cfg.Freshener.EnsureFresh(ctx, paths, sink)
-	if err != nil {
+	var pending *indexer.FreshnessError
+	if err != nil && !errors.As(err, &pending) {
 		return core.ImpactResult{}, err
 	}
 	indexing := time.Since(started)
@@ -262,20 +296,14 @@ func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.
 	}
 	result.Generation = syncResult.Generation
 	result.Warnings = append(result.Warnings, compactIndexWarnings(syncResult.Warnings)...)
-	result.Origin = impactLocation(result.Origin)
+	result.Freshness = &core.Freshness{Generation: syncResult.Generation, State: s.cfg.Freshener.Status().State, Pending: syncResult.Pending}
 	matches := make([]core.Candidate, 0, len(result.Matches))
 	for _, match := range result.Matches {
 		if usefulGraphLocation(match) {
-			matches = append(matches, impactLocation(match))
+			matches = append(matches, match)
 		}
 	}
 	result.Matches = matches
-	requested := req.MaxTokens
-	if requested == 0 {
-		requested = s.cfg.MaxTokens
-	}
-	requested = normalizedMaxTokens(requested)
-	result.Matches, result.Budget = budgetImpact(result.Origin, result.Matches, requested)
 	result.Timing.Indexing = indexing
 	result.Timing.Retrieval = time.Since(graphStarted)
 	result.Timing.Total = time.Since(started)
@@ -302,7 +330,7 @@ func budgetImpact(origin core.Candidate, matches []core.Candidate, requested int
 
 func impactLocation(candidate core.Candidate) core.Candidate {
 	return core.Candidate{
-		Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation,
+		Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution,
 		StartLine: candidate.StartLine, EndLine: candidate.EndLine,
 	}
 }
@@ -317,8 +345,12 @@ func expandGraph(g *graph.Graph, terms, paths []string, depth int) []core.Candid
 	}
 	result := []core.Candidate{}
 	seen := map[string]bool{}
-	for _, term := range terms {
+	for _, term := range terms[:min(32, len(terms))] {
 		impact := g.Impact(term, graph.Both, depth)
+		if len(impact.Warnings) == 0 && usefulGraphLocation(impact.Origin) && (len(allowed) == 0 || allowed[impact.Origin.Path]) && !seen[candidateKey(impact.Origin)] {
+			seen[candidateKey(impact.Origin)] = true
+			result = append(result, impact.Origin)
+		}
 		for _, candidate := range impact.Matches {
 			if !usefulGraphLocation(candidate) || seen[candidateKey(candidate)] || len(allowed) != 0 && !allowed[candidate.Path] {
 				continue
@@ -349,7 +381,7 @@ func expandCandidateGraph(g *graph.Graph, seeds []core.Candidate, paths []string
 		for _, match := range g.Neighbors([]string{seed.ID}, graph.Both, depth) {
 			candidate := core.Candidate{
 				ID: match.Unit.ID, Type: match.Unit.Kind, Language: match.Unit.Language, Extension: match.Unit.Extension,
-				Path: match.Unit.Path, Symbol: match.Unit.QualifiedName, Relation: match.Relation, FileHash: match.Unit.FileHash,
+				Path: match.Unit.Path, Symbol: match.Unit.QualifiedName, Relation: match.Relation, Direction: match.Direction, Resolution: match.Resolution, FileHash: match.Unit.FileHash,
 				StartLine: match.Unit.StartLine, EndLine: match.Unit.EndLine, Weight: match.Unit.Weight, Content: match.Unit.Source,
 				Match: fmt.Sprintf("graph_distance_%d", match.Distance),
 			}
@@ -410,4 +442,45 @@ func unique(values []string) []string {
 		}
 	}
 	return result
+}
+
+// Go signature types and local struct literals may not have call edges.
+// Resolve their exact package-qualified declarations in the current graph.
+func referencedTypes(g *graph.Graph, seeds []core.Candidate, paths []string) []core.Candidate {
+	if g == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var declarations []core.Candidate
+	for _, seed := range seeds[:min(len(seeds), 12)] {
+		if seed.Extension != ".go" {
+			continue
+		}
+		pkg, _, ok := strings.Cut(seed.Symbol, ".")
+		if !ok {
+			continue
+		}
+		for _, name := range termToken.FindAllString(seed.Content, 128) {
+			if name[0] < 'A' || name[0] > 'Z' || strings.Contains(name, ".") {
+				continue
+			}
+			symbol := pkg + "." + name
+			if seen[symbol] {
+				continue
+			}
+			c, ok := g.Lookup(symbol)
+			if !ok || c.Type != "interface" && c.Type != "type" && c.Type != "constant" || path.Dir(c.Path) != path.Dir(seed.Path) {
+				continue
+			}
+			if len(paths) > 0 && !slices.Contains(paths, c.Path) {
+				continue
+			}
+			seen[symbol] = true
+			declarations = append(declarations, c)
+			if len(declarations) == 32 {
+				return declarations
+			}
+		}
+	}
+	return declarations
 }

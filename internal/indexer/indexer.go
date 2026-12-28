@@ -76,6 +76,7 @@ type Store interface {
 }
 
 type Config struct {
+	TextOnly       bool
 	ProjectID      string
 	Root           string
 	Index          config.Index
@@ -646,10 +647,13 @@ func (i *Indexer) loadState(ctx context.Context) error {
 			i.mu.Unlock()
 			return err
 		}
-		pending, err := i.cfg.Store.LoadEmbeddingPending(ctx, i.cfg.ProjectID)
-		if err != nil {
-			i.mu.Unlock()
-			return err
+		var pending []string
+		if !i.cfg.TextOnly {
+			pending, err = i.cfg.Store.LoadEmbeddingPending(ctx, i.cfg.ProjectID)
+			if err != nil {
+				i.mu.Unlock()
+				return err
+			}
 		}
 		i.manifest = cloneManifest(manifest)
 		i.graph = graph.New(units, edges)
@@ -984,6 +988,9 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 }
 
 func (i *Indexer) embed(ctx context.Context, outputs map[string]core.IndexedFile) ([]string, map[string]bool, error) {
+	if i.cfg.TextOnly {
+		return nil, nil, nil
+	}
 	type chunkRef struct {
 		path  string
 		index int

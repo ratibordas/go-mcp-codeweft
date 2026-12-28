@@ -1,0 +1,93 @@
+package agent
+
+import (
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+)
+
+var changeRoles = []string{"registration", "handler", "interface", "service", "data_access", "model", "dto", "status", "test", "mock", "wiring"}
+var routeRegistration = regexp.MustCompile(`(?i)\.(handlefunc|handle|get|put|delete|post|patch|options|route)\s*\(\s*["']`)
+var persistence = regexp.MustCompile(`(?i)^(save|insert|update|delete|find|load|store|persist|query|upsert)`)
+
+// Use the declaration and verified range, never a role supplied by a model.
+func roleFor(c core.Candidate, source string) string {
+	file := strings.ToLower(c.Path)
+	symbol := strings.ToLower(c.Symbol)
+	name := symbol[strings.LastIndex(symbol, ".")+1:]
+	base := path.Base(file)
+	switch {
+	case (c.Type == "method" || c.Type == "function") && (strings.Contains(symbol, "fake") || strings.Contains(symbol, "mock") || strings.Contains(file, "/mocks/")):
+		return "mock"
+	case c.Type == "function" && (strings.HasPrefix(name, "test") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")):
+		return "test"
+	case c.Type == "interface":
+		return "interface"
+	case c.Type == "constant":
+		return "status"
+	case c.Type == "type" || c.Type == "struct":
+		if strings.Contains(file, "/dto/") || strings.Contains(name, "request") || strings.Contains(name, "response") || strings.HasSuffix(name, "dto") || strings.Contains(name, "payload") {
+			return "dto"
+		}
+		if strings.Contains(source, "struct") && !strings.Contains(symbol, "fake") && !strings.Contains(symbol, "mock") {
+			return "model"
+		}
+	case c.Type == "method" || c.Type == "function":
+		switch {
+		case routeRegistration.MatchString(source):
+			return "registration"
+		case strings.HasPrefix(name, "new") || name == "main" || strings.Contains(name, "wire"):
+			return "wiring"
+		case strings.Contains(name, "handler") || strings.Contains(symbol, "controller") || strings.Contains(file, "handler") || strings.Contains(source, "http.ResponseWriter"):
+			return "handler"
+		case strings.Contains(symbol, "repository") || strings.Contains(file, "repository") || c.Type == "method" && persistence.MatchString(name):
+			return "data_access"
+		case strings.Contains(symbol, "service") || strings.Contains(file, "service") || strings.Contains(source, "Request") && strings.Contains(source, "Response"):
+			return "service"
+		}
+	}
+	return ""
+}
+
+func budgetChange(result core.ContextResult, requested int, unverified map[string]string) core.ContextResult {
+	// Reserve the first available location for each role before repetitions.
+	seen := map[string]bool{}
+	var other []core.Evidence
+	var first []core.Evidence
+	for _, e := range result.Evidence {
+		if e.Role != "" && !seen[e.Role] {
+			first = append(first, e)
+			seen[e.Role] = true
+		} else {
+			other = append(other, e)
+		}
+	}
+	result.Evidence = append(first, other...)
+	for {
+		result.Gaps = nil
+		kept := map[string]bool{}
+		for _, e := range result.Evidence {
+			kept[e.Role] = true
+		}
+		for _, role := range changeRoles {
+			if kept[role] {
+				continue
+			}
+			reason := unverified[role]
+			if seen[role] {
+				reason = "truncated"
+			} else if reason == "" {
+				reason = "missing"
+			}
+			result.Gaps = append(result.Gaps, core.Gap{Role: role, Reason: reason})
+		}
+		// Another pass is necessary only when adding a gap displaces evidence.
+		before := len(result.Evidence)
+		result = budgetContext(result, requested)
+		if len(result.Evidence) == before {
+			return result
+		}
+	}
+}

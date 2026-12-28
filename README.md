@@ -1,6 +1,6 @@
 # Codeweft
 
-Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. Every MCP command is handled by a local Ollama model. The model chooses bounded code search, documentation search, graph traversal, and incremental indexing tools, then returns a validated result to Codex or Claude.
+Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. By default, a local Ollama model handles each MCP command. The model chooses bounded code search, documentation search, graph traversal, and incremental indexing tools, then returns a validated result to Codex or Claude.
 
 For the proposed redesign, project search and spec skills, see [SpecOps](SPECOPS.md) and [issue #1](https://github.com/ratibordas/go-mcp-codeweft/issues/1). The setup below describes the current server.
 
@@ -8,7 +8,7 @@ For the proposed redesign, project search and spec skills, see [SpecOps](SPECOPS
 
 - Go 1.27 for native builds
 - ClickHouse 26.8.1.2041
-- Ollama with enough combined GPU and system memory for the selected models
+- For legacy mode, Ollama with enough combined GPU and system memory for the selected models
 - Git for the fast incremental-change path; filesystem metadata and hashes remain the authority
 
 ## Quick start
@@ -24,9 +24,15 @@ docker compose run --rm -T codeweft index --full --project /project
 
 Then connect Codex or Claude Code to `codeweft serve --project /absolute/path/to/project`. See [Codex](docs/integrations/codex.md) and [Claude Code](docs/integrations/claude.md).
 
+## Direct search
+
+Set `CODEWEFT_MODE=direct` in the server process environment to run all four tools with ClickHouse and no chat or embedding requests. In Compose, pass `-e CODEWEFT_MODE=direct` to `docker compose run`. Omit the variable or set it to `legacy` to restore the model-first policy.
+
+For change coverage, call `search_context` with a concrete identifier or route in the question and `"intent":"change"`. Use `"intent":"lookup"` for ordinary search. Omitting intent allows simple English and Russian change terms to trigger coverage. Codeweft checks the current bytes and index hash for each location. Role labels use static patterns. Check `gaps` for missing, pending, uncertain or truncated roles and `freshness.pending` for excluded files. The estimated token budget covers the summary, locations and gaps. Timing, freshness and protocol overhead count separately toward actual client usage.
+
 ## Ollama models
 
-The default generation model is `qwen3.6:35b-a3b-q4_K_M`; the default 1,024-dimension embedding model is `qwen3-embedding:0.6b`. Model calls use Ollama's native `/api/chat` tool calling with a 65,536-token context and an 8,192-token per-turn output limit. Calls are serialized with embedding requests so they do not compete for GPU and system memory. The generation model is required for MCP commands. Document-vector failure degrades only the model's `search_docs` capability to Markdown full-text search.
+The default generation model is `qwen3.6:35b-a3b-q4_K_M`; the default 1,024-dimension embedding model is `qwen3-embedding:0.6b`. Model calls use Ollama's native `/api/chat` tool calling with a 65,536-token context and an 8,192-token per-turn output limit. Calls are serialized with embedding requests so they do not compete for GPU and system memory. Legacy MCP commands require the generation model. Document-vector failure degrades only the model's `search_docs` capability to Markdown full-text search.
 
 ## Docker Compose
 
@@ -67,7 +73,7 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 - `refresh_index`: ask the local model to control and verify a delta or full refresh.
 - `index_status`: ask the local model to inspect generation, phase, elapsed time, throughput, ETA, pending files, and warnings.
 
-All commands use the same model-owned loop: up to three investigation turns followed by one schema-constrained final turn. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, and `graph_neighbors` internally. Graph rows, short search excerpts, and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Consumed source excerpts are removed from later model turns while their location metadata and short server-issued refs remain available. The model submits only those refs; Codeweft resolves them to paths, symbols, relations, and line ranges that still match the active file hash. Unknown or stale refs are omitted with a warning instead of discarding the verified subset. Complete endpoint change sets and impact searches receive bounded category-specific expansions after the model chooses repository search or graph traversal. Final validation removes structural noise and may replace an invalid selection only with a high-confidence location already observed by the model. The server creates the summary from validated locations, so model prose cannot disagree with the evidence list.
+Legacy commands use the same model-owned loop with up to three investigation turns followed by one schema-constrained final turn. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, and `graph_neighbors` internally. Graph rows, short search excerpts, and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Consumed source excerpts are removed from later model turns while their location metadata and short server-issued refs remain available. The model submits only those refs; Codeweft resolves them to paths, symbols, relations, and line ranges that still match the active file hash. Unknown or stale refs are omitted with a warning instead of discarding the verified subset.
 
 Search and impact timing includes `model_turns`, `prompt_tokens`, and `output_tokens`. These are Ollama's local-model counters and do not represent vendor-model usage.
 
@@ -121,7 +127,7 @@ Before returning evidence, Codeweft reads the current file again and verifies bo
 
 ## Degraded behavior
 
-- Missing or unreachable generation model: the MCP command fails; there is no deterministic semantic fallback.
+- An unavailable generation model causes legacy MCP commands to fail. Direct mode runs independently.
 - Missing embeddings or vector search: the local model can still use code, SQL, Markdown full-text search, and graph traversal.
 - Parser or mid-index file change: the affected path is reported as pending or contributes no stale structural rows.
 - Incomplete graph resolution: conservative results and warnings; direct file inspection remains the fallback.

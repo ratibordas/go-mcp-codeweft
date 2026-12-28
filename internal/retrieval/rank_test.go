@@ -24,8 +24,8 @@ func TestExtractTermsKeepsLowercaseCodeLiterals(t *testing.T) {
 			t.Fatalf("missing %q in %v", term, got)
 		}
 	}
-	if russian := extractTerms("Где находится endpoint вебхуков?"); !contains(russian, "webhook") || !contains(russian, "webhooks") {
-		t.Fatalf("webhook aliases missing in %v", russian)
+	if russian := extractTerms("Где находится endpoint вебхуков?"); !contains(russian, "вебхуков") || !contains(russian, "endpoint") {
+		t.Fatalf("multilingual code literals missing in %v", russian)
 	}
 }
 

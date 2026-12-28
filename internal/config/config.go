@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	Mode        string     `yaml:"-"`
 	ProjectRoot string     `yaml:"-"`
 	ClickHouse  ClickHouse `yaml:"clickhouse"`
 	Ollama      Ollama     `yaml:"ollama"`
@@ -95,6 +96,9 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if c.Mode != "" && c.Mode != "legacy" && c.Mode != "direct" {
+		return errors.New("CODEWEFT_MODE must be legacy or direct")
+	}
 	if !filepath.IsAbs(c.ProjectRoot) {
 		return errors.New("project root must be absolute")
 	}
@@ -112,8 +116,8 @@ func (c Config) Validate() error {
 
 func defaults(root string) Config {
 	return Config{
-		ProjectRoot: root,
-		ClickHouse:  ClickHouse{DSN: "clickhouse://localhost:9000/codeweft", User: "default"},
+		Mode: "legacy", ProjectRoot: root,
+		ClickHouse: ClickHouse{DSN: "clickhouse://localhost:9000/codeweft", User: "default"},
 		Ollama: Ollama{
 			BaseURL: "http://localhost:11434", GenerationModel: "qwen3.6:35b-a3b-q4_K_M", EmbeddingModel: "qwen3-embedding:0.6b",
 			ContextTokens: 65536, MaxOutputTokens: 8192, EmbeddingDimensions: 1024, EmbeddingBatch: 16,
@@ -144,6 +148,9 @@ func loadYAML(path string, cfg *Config, required bool) error {
 }
 
 func applyEnvironment(cfg *Config, lookup func(string) (string, bool)) {
+	if value, ok := lookup("CODEWEFT_MODE"); ok {
+		cfg.Mode = value
+	}
 	if value, ok := lookup("CODEWEFT_CLICKHOUSE_DSN"); ok {
 		cfg.ClickHouse.DSN = value
 	}

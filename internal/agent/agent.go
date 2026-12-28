@@ -14,6 +14,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
+	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
 const maxTurns = 4
@@ -36,7 +37,13 @@ type Store interface {
 	SearchDocsVector(context.Context, string, []float32, []string, int) ([]core.Candidate, error)
 }
 
+type Refiner interface {
+	Refine(context.Context, string, []core.Candidate) ([]core.Candidate, core.Timing, error)
+}
+
 type Config struct {
+	Refiner         Refiner
+	Direct          *retrieval.Service
 	ProjectID, Root string
 	Chat            ChatClient
 	Index           Index
@@ -62,7 +69,6 @@ type command struct {
 	name, instructions string
 	submitSchema       json.RawMessage
 	turnGuidance       []string
-	strictCoverage     bool
 }
 
 type runState struct {
@@ -96,8 +102,11 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 		Name: "submit_result", Description: "Submit the final validated result for the current command.", Parameters: cmd.submitSchema,
 	}})
 	state := &runState{ledger: newLedger(), started: time.Now()}
-	state.ledger.strictCoverage = cmd.strictCoverage
 	state.ledger.command = cmd.name
+	if request, ok := arguments.(core.SearchRequest); ok {
+		state.ledger.paths = request.Paths
+		state.ledger.strictCoverage = request.Intent == "change"
+	}
 	if request, ok := arguments.(core.ImpactRequest); ok {
 		origin := request.Symbol
 		if origin == "" {
@@ -272,9 +281,13 @@ func documentationRequested(request core.SearchRequest) bool {
 }
 
 func strictChangeSetRequested(question string) bool {
-	text := strings.ToLower(question)
-	return strings.Contains(text, "change set") && strings.Contains(text, "endpoint") &&
-		strings.Contains(text, "test") && strings.Contains(text, "mock") && strings.Contains(text, "wiring")
+	for _, word := range strings.Fields(strings.ToLower(question)) {
+		switch strings.Trim(word, ".,:!?()") {
+		case "change", "changes", "change-set", "изменение", "изменений", "изменения", "изменить":
+			return true
+		}
+	}
+	return false
 }
 
 func withoutTool(items []ollama.Tool, name string) []ollama.Tool {

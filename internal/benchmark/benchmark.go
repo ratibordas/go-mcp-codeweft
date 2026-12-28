@@ -15,6 +15,7 @@ import (
 )
 
 type Query struct {
+	Intent          string   `json:"intent,omitempty"`
 	Question        string   `json:"question"`
 	ExpectedPaths   []string `json:"expected_paths,omitempty"`
 	ExpectedSymbols []string `json:"expected_symbols,omitempty"`
@@ -129,14 +130,14 @@ func Run(ctx context.Context, project string, suite Suite, dependencies ...Servi
 	for index := range durations {
 		query := suite[index%len(suite)]
 		started = time.Now()
-		if _, err := services.Retrieval.Retrieve(ctx, core.SearchRequest{Question: query.Question, MaxTokens: query.MaxTokens}, nil); err != nil {
+		if _, err := services.Retrieval.Retrieve(ctx, core.SearchRequest{Intent: query.Intent, Question: query.Question, MaxTokens: query.MaxTokens}, nil); err != nil {
 			return Report{}, err
 		}
 		durations[index] = time.Since(started)
 	}
 	report.WarmRetrievalP95MS = milliseconds(percentile95(durations))
 	for _, query := range suite {
-		result, err := services.Commands.SearchContext(ctx, core.SearchRequest{Question: query.Question, MaxTokens: query.MaxTokens}, nil)
+		result, err := services.Commands.SearchContext(ctx, core.SearchRequest{Intent: query.Intent, Question: query.Question, MaxTokens: query.MaxTokens}, nil)
 		if err != nil {
 			return Report{}, err
 		}

@@ -50,25 +50,28 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
-	ID        string  `json:"id,omitempty"`
-	Ref       string  `json:"ref,omitempty"`
-	Type      string  `json:"type,omitempty"`
-	Match     string  `json:"match,omitempty"`
-	Language  string  `json:"language,omitempty"`
-	Extension string  `json:"extension,omitempty"`
-	Path      string  `json:"path"`
-	Symbol    string  `json:"symbol,omitempty"`
-	Relation  string  `json:"relation,omitempty"`
-	Heading   string  `json:"heading,omitempty"`
-	FileHash  string  `json:"file_hash,omitempty"`
-	StartLine uint32  `json:"start_line"`
-	EndLine   uint32  `json:"end_line"`
-	Score     float64 `json:"score,omitempty"`
-	Weight    float64 `json:"weight,omitempty"`
-	Content   string  `json:"content,omitempty"`
+	ID         string  `json:"id,omitempty"`
+	Ref        string  `json:"ref,omitempty"`
+	Type       string  `json:"type,omitempty"`
+	Match      string  `json:"match,omitempty"`
+	Language   string  `json:"language,omitempty"`
+	Extension  string  `json:"extension,omitempty"`
+	Path       string  `json:"path"`
+	Symbol     string  `json:"symbol,omitempty"`
+	Relation   string  `json:"relation,omitempty"`
+	Direction  string  `json:"direction,omitempty"`
+	Resolution string  `json:"resolution,omitempty"`
+	Heading    string  `json:"heading,omitempty"`
+	FileHash   string  `json:"file_hash,omitempty"`
+	StartLine  uint32  `json:"start_line"`
+	EndLine    uint32  `json:"end_line"`
+	Score      float64 `json:"score,omitempty"`
+	Weight     float64 `json:"weight,omitempty"`
+	Content    string  `json:"content,omitempty"`
 }
 
 type SearchRequest struct {
+	Intent    string   `json:"intent,omitempty"`
 	Question  string   `json:"question"`
 	Paths     []string `json:"paths,omitempty"`
 	MaxTokens int      `json:"max_tokens,omitempty"`
@@ -135,6 +138,7 @@ type ModelHealth struct {
 }
 
 type RetrievalResult struct {
+	Pending    []string      `json:"pending,omitempty"`
 	Candidates []Candidate   `json:"candidates"`
 	Warnings   []string      `json:"warnings"`
 	Generation uint64        `json:"generation"`
@@ -143,18 +147,21 @@ type RetrievalResult struct {
 }
 
 type Evidence struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	Language  string `json:"language,omitempty"`
-	Extension string `json:"extension"`
-	Path      string `json:"path"`
-	Symbol    string `json:"symbol,omitempty"`
-	Relation  string `json:"relation,omitempty"`
-	Format    string `json:"format,omitempty"`
-	Heading   string `json:"heading,omitempty"`
-	StartLine uint32 `json:"start_line"`
-	EndLine   uint32 `json:"end_line"`
-	Quote     string `json:"quote,omitempty"`
+	Role       string `json:"role,omitempty"`
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	Language   string `json:"language,omitempty"`
+	Extension  string `json:"extension"`
+	Path       string `json:"path"`
+	Symbol     string `json:"symbol,omitempty"`
+	Relation   string `json:"relation,omitempty"`
+	Direction  string `json:"direction,omitempty"`
+	Resolution string `json:"resolution,omitempty"`
+	Format     string `json:"format,omitempty"`
+	Heading    string `json:"heading,omitempty"`
+	StartLine  uint32 `json:"start_line"`
+	EndLine    uint32 `json:"end_line"`
+	Quote      string `json:"quote,omitempty"`
 }
 
 type Freshness struct {
@@ -179,7 +186,13 @@ type Budget struct {
 	Truncated bool `json:"truncated"`
 }
 
+type Gap struct {
+	Role   string `json:"role"`
+	Reason string `json:"reason"`
+}
+
 type ContextResult struct {
+	Gaps      []Gap      `json:"gaps,omitempty"`
 	Summary   string     `json:"summary"`
 	Evidence  []Evidence `json:"evidence"`
 	Warnings  []string   `json:"warnings"`
@@ -189,6 +202,7 @@ type ContextResult struct {
 }
 
 type ImpactResult struct {
+	Freshness  *Freshness  `json:"freshness,omitempty"`
 	Origin     Candidate   `json:"origin"`
 	Matches    []Candidate `json:"matches"`
 	Warnings   []string    `json:"warnings"`

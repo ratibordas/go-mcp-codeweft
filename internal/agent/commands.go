@@ -2,10 +2,6 @@ package agent
 
 import "encoding/json"
 
-var changeSetCoverage = []string{"route", "controller", "controller_interface", "service", "repository", "repository_interface", "dto", "domain", "tests", "mocks", "wiring"}
-
-var changeSetSubmitSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["coverage"],"properties":{"coverage":{"type":"object","additionalProperties":false,"required":["route","controller","controller_interface","service","repository","repository_interface","dto","domain","tests","mocks","wiring"],"properties":{"route":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"controller":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"controller_interface":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"service":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"repository":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"repository_interface":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"dto":{"type":"array","minItems":3,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"domain":{"type":"array","minItems":2,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"tests":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"mocks":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}},"wiring":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^L[1-9][0-9]*$"}}}}}}`)
-
 var (
 	searchCommand = command{
 		name:         "search_context",
@@ -36,14 +32,3 @@ var (
 		submitSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`),
 	}
 )
-
-func strictChangeSetCommand(question string) command {
-	cmd := searchCommand
-	if !strictChangeSetRequested(question) {
-		return cmd
-	}
-	cmd.instructions += " The request explicitly requires a complete endpoint change set. The final coverage object must select distinct observed refs for every required layer; dto needs request, item, and response refs, and domain needs the model and success constant."
-	cmd.submitSchema = changeSetSubmitSchema
-	cmd.strictCoverage = true
-	return cmd
-}

@@ -6,9 +6,9 @@
 
 ## 2. Bounded MCP
 
-- [ ] 2.1 Preserve four typed tools and legacy validation. Test direct status and refresh without chat, including cancellation.
-- [ ] 2.2 Serve scoped text and graph search with hash validation. Test deleted, changed and pending files under concurrent reads.
-- [ ] 2.3 Replace benchmark-specific expansion and validation with explicit intent and role coverage. Check English and Russian parity and budget gaps.
+- [x] 2.1 Preserve four typed tools and legacy validation. Test direct status and refresh without chat, including cancellation.
+- [x] 2.2 Serve scoped text and graph search with hash validation. Test deleted, changed and pending files under concurrent reads.
+- [x] 2.3 Replace benchmark-specific expansion and validation with explicit intent and role coverage. Check English and Russian parity and budget gaps.
 
 ## 3. Chat and client profiles
 

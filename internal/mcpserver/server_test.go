@@ -101,7 +101,7 @@ func TestRefreshForwardsProgress(t *testing.T) {
 	}
 }
 
-func connectTestServer(t *testing.T, services *fakeServices, options *mcp.ClientOptions) (*mcp.ServerSession, *mcp.ClientSession) {
+func connectTestServer(t *testing.T, services CommandService, options *mcp.ClientOptions) (*mcp.ServerSession, *mcp.ClientSession) {
 	t.Helper()
 	server := New(Services{Commands: services, Version: "test"})
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
