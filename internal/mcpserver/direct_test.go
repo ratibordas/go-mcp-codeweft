@@ -331,3 +331,84 @@ func TestDirectChangeBudgetIncludesGaps(t *testing.T) {
 		t.Fatalf("%d bytes, %+v", len(payload), result)
 	}
 }
+
+func TestChangeAnchorsFeatureAcrossSharedRouterAndRepositories(t *testing.T) {
+	f := fixture(t)
+	router := "func Register(){\n" + strings.Repeat("  catalog.GET(\"/list\", catalog.List)\n", 24) + "  invoices.GET(\"/void\", invoices.ListVoid)\n}"
+	f.add(t, "api/base.go", "function", "api.Register", router)
+	f.hits[0].EndLine = uint32(strings.Count(router, "\n") + 1)
+	service := "func(s *Service) ListVoid(req InvoiceVoidRequest) {\n" + strings.Repeat("  step()\n", 30) + "  s.repo.FindVoid()\n}"
+	f.add(t, "services/invoice/history.go", "method", "invoice.Service.ListVoid", service)
+	f.hits[1].EndLine = uint32(strings.Count(service, "\n") + 1)
+	f.add(t, "controllers/invoice.go", "method", "api.InvoiceController.ListVoid", "func(c InvoiceController) ListVoid() { c.service.ListVoid() }")
+	f.add(t, "domain/invoice.go", "interface", "domain.InvoiceRepository", "type InvoiceRepository interface{ FindVoid() }")
+	f.add(t, "domain/mocks/mock_invoice.go", "method", "mocks.MockInvoiceRepository.FindVoid", "func(r *MockInvoiceRepository) FindVoid() {}")
+	f.add(t, "domain/mocks/mock_invoice_expect.go", "method", "mocks.MockInvoiceRepository_Expecter.FindVoid", "func(r *MockInvoiceRepository_Expecter) FindVoid() {}")
+	f.add(t, "repository/invoice.go", "method", "repo.InvoiceRepository.FindVoid", "func(r *InvoiceRepository) FindVoid() { find(InvoiceStateVoid, InvoiceHistoryEntry{}) }")
+	f.add(t, "dto/invoice.go", "type", "dto.InvoiceVoidRequest", "type InvoiceVoidRequest struct{}")
+	f.add(t, "cmd/server/app.go", "function", "app.NewServer", "func NewServer(){ invoice.NewService() }")
+	f.add(t, "services/invoice/history_test.go", "function", "invoice.TestListVoid", "func TestListVoid(){}")
+	f.add(t, "domain/open.go", "constant", "domain.InvoiceStateOpen", "const InvoiceStateOpen = 1")
+	f.add(t, "domain/void.go", "constant", "domain.InvoiceStateVoid", "const InvoiceStateVoid = 2")
+	f.add(t, "domain/entry.go", "type", "domain.InvoiceHistoryEntry", "type InvoiceHistoryEntry struct {}")
+	f.add(t, "domain/mocks/other.go", "method", "mocks.MockInvoiceRepository.Create", "func(r MockInvoiceRepository) Create() {}")
+	f.add(t, "controllers/invoice_bad.go", "method", "api.InvoiceController.Remove", "func(c InvoiceController) Remove() { panic(errors.New(\"invalid invoice\")) }")
+	f.add(t, "controllers/invoice_helpers.go", "function", "api.tag", "func tag(){ fld.Tag.Get(\"json\") }")
+	f.add(t, "services/invoice/other_test.go", "function", "invoice.TestValidate", "func TestValidate(){}")
+	f.add(t, "controllers/invoice_service.go", "interface", "api.InvoiceService", "type InvoiceService interface { ListVoid() }")
+	f.add(t, "catalog/catalog_test.go", "function", "catalog.TestGet", "func TestGet(){}")
+	f.add(t, "mocks/catalog.go", "method", "mocks.MockCatalog.GET", "func(c MockCatalog) GET(){}")
+	f.add(t, "dto/catalog.go", "type", "dto.CatalogVoidRequest", "type CatalogVoidRequest struct{}")
+	f.edges = []core.CodeEdge{{SourceID: "api.Register", TargetID: "mocks.MockCatalog.GET", Relation: "calls"}}
+	client := f.connect(t, agent.Config{})
+	for _, q := range []string{
+		"Add GET endpoint for invoices using the existing void invoice handler. Include mocks, tests, status constants, models and wiring.",
+		"Add GET endpoint for invoice_history_entries like existing void invoices. Trace the route, controller, handler, interface, request/response DTO, service, repository, domain, statuses, tests, mocks and dependency wiring.",
+		"Добавить GET endpoint для invoice_history_entries по аналогии с void invoices. Найди route, controller handler, interface, request/response DTO, service, repository, tests, mocks, dependency wiring.",
+	} {
+		var result core.ContextResult
+		callTool(t, client, "search_context", map[string]any{"question": q, "intent": "change", "max_tokens": 1200}, &result)
+		got := map[string]core.Evidence{}
+		for _, e := range result.Evidence {
+			if strings.Contains(e.Path, "catalog") || strings.Contains(e.Symbol, "_Expecter") || strings.HasSuffix(e.Symbol, ".Create") || e.Symbol == "api.InvoiceController.Remove" || e.Symbol == "api.tag" || e.Symbol == "invoice.TestValidate" {
+				t.Errorf("unrelated hit %+v", e)
+			}
+			got[e.Role] = e
+		}
+		for _, symbol := range []string{"api.InvoiceService", "domain.InvoiceRepository", "domain.InvoiceStateOpen", "domain.InvoiceStateVoid", "domain.InvoiceHistoryEntry"} {
+			if !slices.ContainsFunc(result.Evidence, func(e core.Evidence) bool { return e.Symbol == symbol }) {
+				t.Errorf("missing dependency %s", symbol)
+			}
+		}
+		for _, r := range []string{"registration", "handler", "service", "data_access", "test", "interface", "wiring", "dto", "mock"} {
+			if got[r].Role == "" {
+				t.Errorf("missing %s", r)
+			}
+		}
+		if loc := got["registration"]; loc.StartLine > 26 || loc.EndLine < 26 || loc.EndLine-loc.StartLine > 4 {
+			t.Errorf("misplaced route %+v", loc)
+		}
+		if loc := got["service"]; loc.StartLine != 1 || loc.EndLine != 33 {
+			t.Errorf("cropped service %+v", loc)
+		}
+	}
+}
+
+func TestChangeMarksSetupWhenThereIsNoDirectTest(t *testing.T) {
+	f := fixture(t)
+	f.add(t, "api.go", "function", "api.Register", `invoices.GET("/void", invoices.ListVoid)`)
+	f.add(t, "services/invoice.go", "function", "invoice.ListVoid", "func ListVoid() {}")
+	f.add(t, "services/invoice_test.go", "function", "invoice.newFixture", "func newFixture() {}")
+	f.add(t, "services/invoice_test_other.go", "function", "invoice.TestCancel", "func TestCancel() {}")
+	client := f.connect(t, agent.Config{})
+	var result core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"question": "GET void invoices with invoice_history tests", "intent": "change"}, &result)
+	if !slices.Contains(result.Gaps, core.Gap{Role: "test", Reason: "missing"}) {
+		t.Fatalf("test setup must leave the test gap visible: %+v", result)
+	}
+	if !slices.ContainsFunc(result.Evidence, func(e core.Evidence) bool {
+		return e.Symbol == "invoice.newFixture" && e.Relation == "test_setup" && e.Role != "test"
+	}) {
+		t.Fatal(result)
+	}
+}

@@ -29,6 +29,8 @@ func roleFor(c core.Candidate, source string) string {
 		return "test"
 	case (c.Type == "method" || c.Type == "function") && (strings.Contains(symbol, "fake") || strings.Contains(symbol, "mock") || strings.Contains(file, "/mocks/")):
 		return "mock"
+	case c.Relation == "test_setup":
+		return "test_setup"
 	case c.Type == "function" && (strings.HasPrefix(name, "test") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")):
 		return "test"
 	case c.Type == "interface":
@@ -46,7 +48,7 @@ func roleFor(c core.Candidate, source string) string {
 		switch {
 		case routeRegistration.MatchString(source):
 			return "registration"
-		case strings.HasPrefix(name, "new") || name == "main" || strings.Contains(name, "wire"):
+		case strings.HasPrefix(name, "new") || name == "main" || strings.Contains(name, "wire") || strings.HasPrefix(file, "cmd/") && strings.Contains(source, ".New"):
 			return "wiring"
 		case strings.Contains(name, "handler") || strings.Contains(symbol, "controller") || strings.Contains(file, "handler") || strings.Contains(source, "http.ResponseWriter"):
 			return "handler"
