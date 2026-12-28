@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -824,3 +825,58 @@ func vector(value float32) []float32 {
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+
+type countingGraphStore struct {
+	indexer.Store
+	reads int
+}
+
+func (s *countingGraphStore) LoadGraph(ctx context.Context, id string) ([]core.CodeUnit, []core.CodeEdge, error) {
+	s.reads++
+	return s.Store.LoadGraph(ctx, id)
+}
+func TestDeltaMatchesRestartWithoutReloadingGraph(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(root+"/"+name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("lib.ts", "export function keep(){return 1}")
+	write("other.ts", "export function remove(){return 0}")
+	write("caller.ts", "import {keep} from './lib';\nexport function call(){ return keep() }")
+	store := &countingGraphStore{Store: testutil.NewFakeStore()}
+	cfg := indexer.Config{Root: root, ProjectID: "test", Store: store, TextOnly: true}
+	idx := indexer.New(cfg)
+	if _, err := idx.Sync(t.Context(), indexer.Full, nil); err != nil {
+		t.Fatal(err)
+	}
+	reads := store.reads
+	write("caller.ts", "import {keep} from './lib';\nexport function updated(){return keep()+1}")
+	if err := os.Remove(root + "/other.ts"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.Sync(t.Context(), indexer.Delta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if store.reads != reads {
+		t.Fatal("unexpected graph reload")
+	}
+	if _, ok := idx.Graph().Lookup("updated"); !ok {
+		t.Fatal("missing update")
+	}
+	if _, ok := idx.Graph().Lookup("remove"); ok {
+		t.Fatal("stale deletion")
+	}
+	restarted := indexer.New(cfg)
+	if err := restarted.Initialize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"updated", "keep", "caller.ts", "lib.ts"} {
+		a, b := idx.Graph().Impact(name, "both", 2), restarted.Graph().Impact(name, "both", 2)
+		if !reflect.DeepEqual(a, b) {
+			t.Fatalf("%s: %#v != %#v", name, a, b)
+		}
+	}
+}

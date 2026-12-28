@@ -141,6 +141,8 @@ type Indexer struct {
 	loaded         bool
 	manifest       map[string]core.FileState
 	graph          *graph.Graph
+	facts          *facts
+	surfaces       map[string]surface
 	recordedHead   string
 	dirtyPaths     []string
 	metadata       graph.ChangeMetadata
@@ -665,18 +667,25 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	if err != nil {
 		return result, err
 	}
-	units, edges, err := i.cfg.Store.LoadGraph(ctx, i.cfg.ProjectID)
+	data, err := i.loadFacts(ctx, current.mode, manifest, newManifest, outputs)
 	if err != nil {
 		return result, err
 	}
+	units, edges := data.units, data.edges
+	i.mu.Lock()
+	priorSurfaces := i.surfaces
+	i.mu.Unlock()
+	activeMetadata := metadataFromActive(newManifest, units, edges)
+	surfaces := nextSurfaces(priorSurfaces, newManifest, inputs, outputs)
 	// Build the immutable replacement while readers can still use the last snapshot.
 	nextGraph, nextPython := graph.New(units, edges), pyparser.Active(units, edges)
 	nextManifest := cloneManifest(newManifest)
 	i.mu.Lock()
 	i.manifest, i.graph, i.python = nextManifest, nextGraph, nextPython
+	i.facts, i.surfaces = data.cache(), surfaces
 	i.recordedHead = plan.Head
 	i.dirtyPaths = sortedUnique(append(append([]string(nil), plan.DirtyPaths...), result.Pending...))
-	i.metadata = mergeMetadata(i.metadata, parseMetadata)
+	i.metadata = mergeMetadata(mergeMetadata(i.metadata, parseMetadata), activeMetadata)
 	for path := range i.embedPending {
 		delete(i.embedPending, path)
 	}
@@ -733,6 +742,7 @@ func (i *Indexer) loadState(ctx context.Context) error {
 	i.mu.Lock()
 	if !i.loaded {
 		i.manifest, i.graph, i.python = nextManifest, nextGraph, nextPython
+		i.facts, i.surfaces = facts{units, edges}.cache(), nil
 		i.recordedHead = run.GitHead
 		i.dirtyPaths = append([]string(nil), run.DirtyPaths...)
 		i.tracker.restore(status)
@@ -875,6 +885,7 @@ func (i *Indexer) capture(ctx context.Context, path string, fallback project.Fil
 func (i *Indexer) expandAffected(changed []string, inputs map[string]capturedFile, manifest map[string]core.FileState) []string {
 	i.mu.Lock()
 	metadata := cloneMetadata(i.metadata)
+	surfaces := i.surfaces
 	i.mu.Unlock()
 	result := []string{}
 	goChanged, scriptChanged := []string{}, []string{}
@@ -911,6 +922,9 @@ func (i *Indexer) expandAffected(changed []string, inputs map[string]capturedFil
 		}
 		ext := strings.ToLower(path.Ext(changedPath))
 		if ext == ".go" {
+			if last, ok := surfaces[changedPath]; ok && last.signature != "" && last.hash == manifest[changedPath].Hash && metadata.GoFilePackage[changedPath] != "" && goSurface(inputs[changedPath].data) == last.signature {
+				metadata.SurfaceChanged[changedPath] = false
+			}
 			goChanged = append(goChanged, changedPath)
 		} else if ext == ".py" {
 			pythonChanged = append(pythonChanged, changedPath)
