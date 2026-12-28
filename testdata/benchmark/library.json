@@ -1,0 +1,22 @@
+[
+  {
+    "question": "Trace the Loan Renewed change through POST /loans/{id}/renew, persistence, consumers, tests and wiring.",
+    "max_tokens": 1200,
+    "expected_paths": ["api.go", "service.go", "model.go", "api_test.go"],
+    "expected_symbols": ["Renewed", "RenewHandler"],
+    "expected_roles": [
+      {"role":"status","path":"model.go","symbol":"library.Renewed"},
+      {"role":"model","path":"model.go","symbol":"library.Loan"},
+      {"role":"dto","path":"model.go","symbol":"library.RenewRequest"},
+      {"role":"dto","path":"model.go","symbol":"library.RenewResponse"},
+      {"role":"interface","path":"service.go","symbol":"library.LoanStore"},
+      {"role":"service","path":"service.go","symbol":"library.Renew"},
+      {"role":"data_access","path":"service.go","symbol":"library.LoanMap.Save"},
+      {"role":"handler","path":"api.go","symbol":"library.RenewHandler"},
+      {"role":"registration","path":"api.go","symbol":"library.Register"},
+      {"role":"wiring","path":"api.go","symbol":"library.NewAPI"},
+      {"role":"mock","path":"api_test.go","symbol":"library.fakeStore.Save"},
+      {"role":"test","path":"api_test.go","symbol":"library.TestRenew"}
+    ]
+  }
+]

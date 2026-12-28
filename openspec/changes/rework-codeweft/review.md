@@ -31,3 +31,13 @@ For each paired run compute 100 × (baseline primary input − candidate primary
 - Representative database load, writer contention, migration and rollback rehearsals.
 - Read-only Python and Next.js comparisons, followed by the isolated workspace check.
 - End-to-end cost, quality and latency evidence for each release candidate.
+
+## Stage 1
+
+The [skill smoke test](../../../internal/mcpserver/skills_test.go) used the typed SDK session with a synthetic command reply, followed by a real disconnect. The [sample proposal](../../../testdata/benchmark/skill-review.md) retains a seeded human decision, attributes the fallback and names the missing impact and document checks. This exercises the workflow manually with a replay fixture. Host skill discovery and live model generation remain open.
+
+The [benchmark tests](../../../internal/benchmark/benchmark_test.go) reject a 10-token answer without the consumer, repeated evidence, a stale range and a changed file hash. Use `benchmark.Compare` separately per task and cache regime with independently reviewed deliverables. Count full primary and worker input including cached tokens once. Use explicit zero for unused workers and nil for unknown usage. The latter withholds both hosted totals and savings. Two synthetic paired samples gave a 4 ms median, 7 ms p95 and two distinct evidence sets. No measured savings are claimed.
+
+Run `go test -count=1 -v ./internal/benchmark -run Frozen` against [delivery](../../../testdata/benchmark/delivery.json), [renamed parcel](../../../testdata/benchmark/parcel.json) and [library](../../../testdata/benchmark/library.json). Each adjacent module passed its own tests. One serial local parse and range check per fixture found 14 declarations covering all 12 required locations in 538, 503 and 543 ms respectively. These are oracle checks. Task 1.3 still needs matched targeted reads and current model-first sessions with full client telemetry.
+
+`go test -tags integration ./...` passed on disposable ClickHouse 26.8.1.2041. Scoring reads the active manifest once per answer and hashes each cited file once within a rooted filesystem. The scoring path adds no store queries, writes, locks, schema or rollout changes.

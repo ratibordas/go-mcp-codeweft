@@ -1,0 +1,22 @@
+[
+  {
+    "question": "Trace the Delivery Delivered change through POST /deliveries/{id}/confirm, persistence, consumers, tests and wiring.",
+    "max_tokens": 1200,
+    "expected_paths": ["api.go", "service.go", "model.go", "api_test.go"],
+    "expected_symbols": ["Delivered", "ConfirmHandler"],
+    "expected_roles": [
+      {"role":"status","path":"model.go","symbol":"delivery.Delivered"},
+      {"role":"model","path":"model.go","symbol":"delivery.Delivery"},
+      {"role":"dto","path":"model.go","symbol":"delivery.ConfirmRequest"},
+      {"role":"dto","path":"model.go","symbol":"delivery.ConfirmResponse"},
+      {"role":"interface","path":"service.go","symbol":"delivery.DeliveryStore"},
+      {"role":"service","path":"service.go","symbol":"delivery.Confirm"},
+      {"role":"data_access","path":"service.go","symbol":"delivery.DeliveryMap.Save"},
+      {"role":"handler","path":"api.go","symbol":"delivery.ConfirmHandler"},
+      {"role":"registration","path":"api.go","symbol":"delivery.Register"},
+      {"role":"wiring","path":"api.go","symbol":"delivery.NewAPI"},
+      {"role":"mock","path":"api_test.go","symbol":"delivery.fakeStore.Save"},
+      {"role":"test","path":"api_test.go","symbol":"delivery.TestConfirm"}
+    ]
+  }
+]

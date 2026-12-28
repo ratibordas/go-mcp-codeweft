@@ -1,0 +1,22 @@
+[
+  {
+    "question": "Trace the Parcel Arrived change through POST /parcels/{id}/accept, persistence, consumers, tests and wiring.",
+    "max_tokens": 1200,
+    "expected_paths": ["api.go", "service.go", "model.go", "api_test.go"],
+    "expected_symbols": ["Arrived", "AcceptHandler"],
+    "expected_roles": [
+      {"role":"status","path":"model.go","symbol":"parcel.Arrived"},
+      {"role":"model","path":"model.go","symbol":"parcel.Parcel"},
+      {"role":"dto","path":"model.go","symbol":"parcel.AcceptRequest"},
+      {"role":"dto","path":"model.go","symbol":"parcel.AcceptResponse"},
+      {"role":"interface","path":"service.go","symbol":"parcel.ParcelStore"},
+      {"role":"service","path":"service.go","symbol":"parcel.Accept"},
+      {"role":"data_access","path":"service.go","symbol":"parcel.ParcelMap.Save"},
+      {"role":"handler","path":"api.go","symbol":"parcel.AcceptHandler"},
+      {"role":"registration","path":"api.go","symbol":"parcel.Register"},
+      {"role":"wiring","path":"api.go","symbol":"parcel.NewAPI"},
+      {"role":"mock","path":"api_test.go","symbol":"parcel.fakeStore.Save"},
+      {"role":"test","path":"api_test.go","symbol":"parcel.TestAccept"}
+    ]
+  }
+]

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ type Query struct {
 	Question        string   `json:"question"`
 	ExpectedPaths   []string `json:"expected_paths,omitempty"`
 	ExpectedSymbols []string `json:"expected_symbols,omitempty"`
+	ExpectedRoles   []Role   `json:"expected_roles,omitempty"`
 	MaxTokens       int      `json:"max_tokens,omitempty"`
 }
 
@@ -45,6 +45,8 @@ type Report struct {
 	GenerationMS         []float64  `json:"generation_ms"`
 	StaleEvidence        int        `json:"stale_evidence"`
 	BudgetViolations     int        `json:"budget_violations"`
+	Scores               []Score    `json:"scores"`
+	Failures             int        `json:"failures"`
 }
 
 type IndexService interface {
@@ -85,6 +87,11 @@ func LoadSuite(path string) (Suite, error) {
 	for index, query := range suite {
 		if query.Question == "" {
 			return nil, fmt.Errorf("benchmark query %d has no question", index+1)
+		}
+		for _, role := range query.ExpectedRoles {
+			if strings.TrimSpace(role.Role) == "" || strings.TrimSpace(role.Path) == "" {
+				return nil, fmt.Errorf("benchmark query %d requires role and path", index+1)
+			}
 		}
 		if query.MaxTokens != 0 && (query.MaxTokens < 256 || query.MaxTokens > 12000) {
 			return nil, fmt.Errorf("benchmark query %d max_tokens is out of range", index+1)
@@ -134,52 +141,17 @@ func Run(ctx context.Context, project string, suite Suite, dependencies ...Servi
 			return Report{}, err
 		}
 		report.GenerationMS = append(report.GenerationMS, milliseconds(result.Timing.Generation))
-		if result.Budget.Used > result.Budget.Requested {
+		score := Evaluate(project, query, result, services.Index.Manifest())
+		report.Scores = append(report.Scores, score)
+		if !score.Passed {
+			report.Failures++
+		}
+		if score.OverBudget {
 			report.BudgetViolations++
 		}
-		for _, evidence := range result.Evidence {
-			if !currentEvidence(project, evidence) {
-				report.StaleEvidence++
-			}
-		}
+		report.StaleEvidence += score.Stale
 	}
 	return report, nil
-}
-
-func currentEvidence(root string, evidence core.Evidence) bool {
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return false
-	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return false
-	}
-	relative := filepath.Clean(filepath.FromSlash(evidence.Path))
-	if evidence.Path == "" || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return false
-	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(root, relative))
-	if err != nil {
-		return false
-	}
-	relative, err = filepath.Rel(root, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return false
-	}
-	data, err := os.ReadFile(resolved)
-	if err != nil {
-		return false
-	}
-	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"), "\n")
-	if evidence.StartLine == 0 || evidence.EndLine < evidence.StartLine || uint64(evidence.EndLine) > uint64(len(lines)) {
-		return false
-	}
-	if evidence.Type != "documentation" {
-		return true
-	}
-	want := evidence.Quote
-	return want != "" && strings.Join(lines[evidence.StartLine-1:evidence.EndLine], "\n") == want
 }
 
 func percentile95(values []time.Duration) time.Duration {

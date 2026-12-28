@@ -1,7 +1,7 @@
 ## 1. Project workflow and baseline
 
-- [ ] 1.1 Smoke-test both project skills with a valid MCP session and an unavailable server. Verify the resulting spec distinguishes manual evidence and preserves human edits.
-- [ ] 1.2 Score expected paths, symbols, roles, duplicates and stale ranges. Prove a deliberately short incomplete answer fails the benchmark.
+- [x] 1.1 Smoke-test both project skills with a valid MCP session and an unavailable server. Verify the resulting spec distinguishes manual evidence and preserves human edits.
+- [x] 1.2 Score expected paths, symbols, roles, duplicates and stale ranges. Prove a deliberately short incomplete answer fails the benchmark.
 - [ ] 1.3 Freeze independent Go, renamed and unrelated fixtures. Capture the targeted local baseline and current model-first results with full client usage and latency.
 
 ## 2. Bounded MCP
