@@ -56,3 +56,22 @@ The workspace tools and full snapshots SHALL report missing structural evidence 
 
 - **WHEN** a consistent snapshot misses an upstream caller
 - **THEN** the ordinary command succeeds and reports the gap by decision name
+
+### Requirement: Automatic workspace spec context
+
+The workspace SHALL provide a single model-free `spec_context` call accepting an explicit repository selection and a question. It SHALL select its own origins, follow graph links, and report structural coverage after budgeting.
+
+#### Scenario: No prepared symbols
+
+- **WHEN** the user asks for a change spanning selected repositories
+- **THEN** only verified locations and links in those repositories are returned, with distinct call, inference and contract provenance
+
+#### Scenario: Insufficient proof
+
+- **WHEN** an origin, peer, direction or test is missing, data changes or a budget removes evidence
+- **THEN** the response reports incomplete evidence or refuses a changing snapshot, and never treats an inferred edge as proof
+
+#### Scenario: Isolation
+
+- **WHEN** provider ranking is configured or a client supplies an unknown repository
+- **THEN** no provider is called and invalid selections are refused before retrieval

@@ -102,3 +102,7 @@ Authors need to open evidence in sibling checkouts and identify gaps before atta
 ## Assisted workspace evidence
 
 Recover missing declarations, connect client and server candidates, trace value transformations, compress repeated paths and optionally refine difficult searches with a local model. Keep the model-free path usable and retain explicit authority over repository selection.
+
+## One-call spec context
+
+Authors should be able to request verified workspace evidence using only a question and repository IDs, without guessing an origin or requiring a chat provider.
