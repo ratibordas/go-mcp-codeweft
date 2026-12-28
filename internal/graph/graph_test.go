@@ -7,6 +7,20 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+func TestImpactReportsDirectSitesAndPropagatesInferredHops(t *testing.T) {
+	g := New([]core.CodeUnit{{ID: "a", Path: "a.ts", FileHash: "x", StartLine: 1, EndLine: 8}, {ID: "b"}, {ID: "c"}}, []core.CodeEdge{
+		{SourceID: "a", TargetID: "b", Relation: "calls", Resolution: "inferred", StartLine: 5, FileHash: "x", Path: "a.ts"},
+		{SourceID: "b", TargetID: "c", Relation: "calls", Resolution: "local", StartLine: 1},
+	})
+	got := g.Impact("a", Downstream, 2).Matches
+	if len(got) != 2 || got[0].CallLine != 5 || got[0].Hops != 1 || got[1].CallLine != 0 || got[1].Hops != 2 || got[1].Resolution != "inferred" {
+		t.Fatal(got)
+	}
+	if g.Impact("b", Upstream, 1).Matches[0].CallLine != 5 {
+		t.Fatal("upstream lost call site")
+	}
+}
+
 func TestNeighborsUsesSortedMinimumDistanceAcrossCycles(t *testing.T) {
 	g := New(
 		[]core.CodeUnit{{ID: "A"}, {ID: "B"}, {ID: "C"}, {ID: "D"}, {ID: "E"}},

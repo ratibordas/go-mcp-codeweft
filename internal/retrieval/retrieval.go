@@ -424,6 +424,7 @@ func budgetImpact(origin core.Candidate, matches []core.Candidate, requested int
 
 func impactLocation(candidate core.Candidate) core.Candidate {
 	return core.Candidate{
+		Hops: candidate.Hops, CallLine: candidate.CallLine,
 		Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution,
 		StartLine: candidate.StartLine, EndLine: candidate.EndLine,
 	}

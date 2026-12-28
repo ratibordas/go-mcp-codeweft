@@ -18,6 +18,7 @@ const (
 )
 
 type Match struct {
+	CallLine              uint32
 	Direction, Resolution string
 	Unit                  core.CodeUnit
 	Distance              int
@@ -179,9 +180,20 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 				continue
 			}
 			seen[next] = nextDistance
-			queue = append(queue, walk{id: next, distance: nextDistance})
+			resolution := edge.Resolution
+			if current.inferred && resolution != "unresolved" {
+				resolution = "inferred"
+			}
+			queue = append(queue, walk{id: next, distance: nextDistance, inferred: resolution == "inferred"})
 			if unit, exists := g.unitsByID[next]; exists {
-				matches[next] = Match{Direction: direction, Resolution: edge.Resolution, Unit: unit, Distance: nextDistance, Relation: edge.Relation, Path: edge.Path}
+				var line uint32
+				if nextDistance == 1 && edge.Relation == "calls" {
+					src := g.unitsByID[edge.SourceID]
+					if edge.Path == src.Path && edge.FileHash != "" && edge.FileHash == src.FileHash && edge.StartLine >= src.StartLine && edge.StartLine <= src.EndLine {
+						line = edge.StartLine
+					}
+				}
+				matches[next] = Match{CallLine: line, Direction: direction, Resolution: resolution, Unit: unit, Distance: nextDistance, Relation: edge.Relation, Path: edge.Path}
 			}
 		}
 	}
@@ -237,6 +249,7 @@ func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactRes
 	for _, match := range g.Neighbors([]string{id}, direction, depth) {
 		item := candidate(match.Unit, match.Relation)
 		item.Direction, item.Resolution = match.Direction, match.Resolution
+		item.Hops, item.CallLine = match.Distance, match.CallLine
 		item.Match = fmt.Sprintf("graph_distance_%d", match.Distance)
 		result.Matches = append(result.Matches, item)
 	}
@@ -244,6 +257,7 @@ func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactRes
 }
 
 type walk struct {
+	inferred bool
 	id       string
 	distance int
 }

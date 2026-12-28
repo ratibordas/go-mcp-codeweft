@@ -35,6 +35,12 @@ func compactSearch(result core.ContextResult) *mcp.CallToolResult {
 func compactImpact(result core.ImpactResult) *mcp.CallToolResult {
 	var b strings.Builder
 	write := func(label string, c core.Candidate) {
+		if c.Hops > 1 {
+			label += " indirect"
+		}
+		if c.CallLine > 0 {
+			label += fmt.Sprintf(" call_line=%d", c.CallLine)
+		}
 		writeLocation(&b, core.Evidence{
 			ID: label, Path: c.Path, Symbol: c.Symbol, StartLine: c.StartLine, EndLine: c.EndLine,
 			Direction: c.Direction, Relation: c.Relation, Resolution: c.Resolution,

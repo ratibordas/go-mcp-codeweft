@@ -348,7 +348,7 @@ func (l *ledger) location(ref string) (core.Candidate, error) {
 }
 
 func compactCandidate(candidate core.Candidate) core.Candidate {
-	return core.Candidate{Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution, StartLine: candidate.StartLine, EndLine: candidate.EndLine}
+	return core.Candidate{Hops: candidate.Hops, CallLine: candidate.CallLine, Path: candidate.Path, Symbol: candidate.Symbol, Relation: candidate.Relation, Direction: candidate.Direction, Resolution: candidate.Resolution, StartLine: candidate.StartLine, EndLine: candidate.EndLine}
 }
 
 func timing(state *runState) core.Timing {

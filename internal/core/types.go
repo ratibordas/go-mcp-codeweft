@@ -50,6 +50,8 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
+	Hops         int     `json:"hops,omitempty"`
+	CallLine     uint32  `json:"call_line,omitempty"`
 	RepositoryID string  `json:"repository_id,omitempty"`
 	Generation   uint64  `json:"generation,omitempty"`
 	ID           string  `json:"id,omitempty"`
