@@ -24,9 +24,11 @@ func TestSyntheticAndFocusedCitations(t *testing.T) {
 	}
 	manifest := map[string]core.FileState{}
 	for path, body := range map[string]string{
-		"app/api/orders/route.ts": "export function GET() {}\nexport function POST() {}\n",
-		"api.go":                  "package api\nfunc Register() {\n  orders.GET(\"/orders\", orders.List)\n}\nfunc Other() {\n  invoices.GET(\"/invoices\", invoices.List)\n}\n",
-		"app_test.go":             "package api\nfunc newFixture() {\n  orders.NewService()\n}\n",
+		"app/api/orders/route.ts":   "export function GET() { return 'POST' }\nexport function POST() {}\n",
+		"app/api/[id]/route.ts":     "export { read as GET } from './routes'\n",
+		"src/app/(public)/page.tsx": "export default function Page() {}\n",
+		"api.go":                    "package api\nfunc Register() {\n  orders.GET(\"/orders\", orders.List)\n}\nfunc Other() {\n  invoices.GET(\"/invoices\", invoices.List)\n}\n",
+		"app_test.go":               "package api\nfunc newFixture() {\n  orders.NewService()\n}\n",
 	} {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
@@ -45,6 +47,8 @@ func TestSyntheticAndFocusedCitations(t *testing.T) {
 		{"app/api/orders/route.ts", "GET /api/orders", 1, true},
 		{"app/api/orders/route.ts", "POST /api/orders", 1, false},
 		{"app/api/orders/route.ts", "GET /api/invoices", 1, false},
+		{"app/api/[id]/route.ts", "GET /api/[id]", 1, true},
+		{"src/app/(public)/page.tsx", "GET /", 1, true},
 		{"api.go", "api.Register", 3, true},
 		{"api.go", "api.Register", 6, false},
 		{"app_test.go", "api.newFixture", 3, true},

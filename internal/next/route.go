@@ -3,6 +3,7 @@ package next
 
 import (
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -56,6 +57,32 @@ func Method(name string) bool {
 	switch name {
 	case "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD":
 		return true
+	}
+	return false
+}
+
+var declaration = regexp.MustCompile(`(?m)^\s*export\s+(?:async\s+)?(?:function|const|let|var)\s+(\w+)`)
+var exportedList = regexp.MustCompile(`(?m)^\s*export\s*\{([^}]*)\}`)
+var defaultExport = regexp.MustCompile(`(?m)^\s*export\s+default\b`)
+
+// MatchesExport checks the public binding, so a method mentioned in the
+// handler body does not count as another registration.
+func MatchesExport(body, name string) bool {
+	if name == "default" && defaultExport.MatchString(body) {
+		return true
+	}
+	for _, match := range declaration.FindAllStringSubmatch(body, -1) {
+		if match[1] == name {
+			return true
+		}
+	}
+	for _, list := range exportedList.FindAllStringSubmatch(body, -1) {
+		for spec := range strings.SplitSeq(list[1], ",") {
+			fields := strings.Fields(spec)
+			if len(fields) == 1 && fields[0] == name || len(fields) == 3 && fields[1] == "as" && fields[2] == name {
+				return true
+			}
+		}
 	}
 	return false
 }

@@ -24,15 +24,15 @@ func (e Evidence) MatchesRange(lines []string) bool {
 	if e.Symbol == "" || e.Symbol == e.Path {
 		return strings.TrimSpace(body) != ""
 	}
-	tokens := strings.FieldsFunc(body, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	if strings.HasPrefix(e.Symbol, "/") || strings.Contains(e.Symbol, " /") {
 		url, methods := next.Path(e.Path)
 		if !methods {
-			return url == e.Symbol && slices.Contains(tokens, "default")
+			return url == e.Symbol && next.MatchesExport(body, "default")
 		}
 		method, route, _ := strings.Cut(e.Symbol, " ")
-		return next.Method(method) && route == url && slices.Contains(tokens, method)
+		return next.Method(method) && route == url && next.MatchesExport(body, method)
 	}
+	tokens := strings.FieldsFunc(body, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := e.Symbol[strings.LastIndex(e.Symbol, ".")+1:]
 	if slices.Contains(tokens, name) {
 		return true
@@ -54,6 +54,9 @@ func (e Evidence) MatchesRange(lines []string) bool {
 		}
 		owner := file.Name.Name
 		if fn.Recv != nil {
+			if len(fn.Recv.List) != 1 {
+				continue
+			}
 			receiver := strings.TrimPrefix(types.ExprString(fn.Recv.List[0].Type), "*")
 			base, _, _ := strings.Cut(receiver, "[")
 			owner += "." + base
