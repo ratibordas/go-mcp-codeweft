@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+func TestBriefReservesRoomForDownstreamRisks(t *testing.T) {
+	ranked := make([]core.Candidate, 14)
+	ranked[13].Direction = "upstream"
+	got := selectBrief(ranked)
+	if len(got) != 10 || got[0].Direction != "upstream" {
+		t.Fatal(got)
+	}
+}
+
 func TestBriefPinsOriginsAndSeparatesRepositories(t *testing.T) {
 	origin := core.Candidate{RepositoryID: "api", Path: "a.ts", Symbol: "read", FileHash: "private"}
 	peer := origin

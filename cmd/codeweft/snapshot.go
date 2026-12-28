@@ -86,19 +86,31 @@ func snapshotCommand(ctx context.Context, args []string, out io.Writer) error {
 		if len(fresh.Changes(s)) > 0 {
 			return errors.New("workspace changed during ranking, retry")
 		}
-		return printJSON(out, map[string]any{"repositories": s.Repositories, "anchors": anchors, "selection": ranked[:min(10, len(ranked))], "partial": true, "gaps": s.Gaps, "usage": usage})
+		return printJSON(out, map[string]any{"repositories": s.Repositories, "anchors": anchors, "selection": selectBrief(ranked), "partial": true, "gaps": s.Gaps, "usage": usage})
 	}
 	return printJSON(out, s)
+}
+
+// Reserve slots for consumers of shared operations before filling by rank.
+func selectBrief(ranked []core.Candidate) []core.Candidate {
+	var first, other []core.Candidate
+	for _, c := range ranked {
+		if len(first) < 4 && (c.Direction == "upstream" || c.Resolution == "contract" || c.Resolution == "manual") {
+			first = append(first, c)
+		} else {
+			other = append(other, c)
+		}
+	}
+	return append(first, other[:min(len(other), 10-len(first))]...)
 }
 
 func briefCandidates(s app.Snapshot) (anchors, pool []core.Candidate) {
 	type key struct {
 		repo, path, symbol string
-		start, end         uint32
 	}
 	seen := map[key]bool{}
 	add := func(c core.Candidate, anchor bool) {
-		k := key{c.RepositoryID, c.Path, c.Symbol, c.StartLine, c.EndLine}
+		k := key{c.RepositoryID, c.Path, c.Symbol}
 		if seen[k] {
 			return
 		}
@@ -116,7 +128,7 @@ func briefCandidates(s app.Snapshot) (anchors, pool []core.Candidate) {
 	}
 	for _, d := range s.Decisions {
 		for _, c := range d.Related {
-			if c.Direction == "upstream" || c.Resolution == "contract" {
+			if c.Direction == "upstream" || c.Resolution == "contract" || c.Resolution == "manual" {
 				c.Relation = fmt.Sprintf("%s (%s)", c.Relation, d.Origin.Symbol)
 				add(c, false)
 			}

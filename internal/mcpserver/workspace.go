@@ -31,7 +31,7 @@ type workspaceRefresh struct {
 }
 
 func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
-	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Follow local impact and explicitly configured HTTP contracts between selected repositories."},
+	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary, not just the first search hit. Use relative/path#symbol to distinguish client and server. Prefer depth 1. Check hops, direction and resolution. Manual mappings and inferred callbacks need source review."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceImpact) (*mcp.CallToolResult, core.ImpactResult, error) {
 			out, err := ws.Impact(ctx, in.IDs, in.Origin, core.ImpactRequest{Symbol: in.Symbol, Path: in.Path, Direction: in.Direction, Depth: in.Depth, MaxTokens: in.MaxTokens}, progressSink(req))
 			return nil, out, err
@@ -50,7 +50,7 @@ func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
 			out, err := ws.Index(ctx, in.IDs, mode, progressSink(req))
 			return nil, out, err
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Search selected repositories within one location budget."},
+	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Search selected repositories within one location budget. Use a few concrete identifiers and behavior terms in the source language (usually English), translating the task first. Start with 1200 tokens. If hits miss the requested operation, narrow or check source before tracing impact."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceSearch) (*mcp.CallToolResult, core.ContextResult, error) {
 			out, err := ws.Search(ctx, in.IDs, core.SearchRequest{Question: in.Question, Paths: in.Paths, Intent: in.Intent, IncludeHashes: in.IncludeHashes, MaxTokens: in.MaxTokens}, progressSink(req))
 			return nil, out, err
