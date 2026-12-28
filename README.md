@@ -4,6 +4,8 @@ Codeweft is a local MCP server that gives coding agents compact, current reposit
 
 For multiple repositories, [configure a direct workspace](docs/integrations/workspace.md). This opt-in mode requires explicit repository IDs for every call.
 
+For a spec or implementation plan, use [codeweft-spec](.agents/skills/codeweft-spec/SKILL.md) to trace the decision before drafting and optionally [attach a private graph snapshot](docs/integrations/spec.md#attach-a-graph-snapshot).
+
 For the proposed redesign, project search and spec skills, see [SpecOps](SPECOPS.md) and [issue #1](https://github.com/ratibordas/go-mcp-codeweft/issues/1). The setup below describes the current server.
 
 ## Prerequisites

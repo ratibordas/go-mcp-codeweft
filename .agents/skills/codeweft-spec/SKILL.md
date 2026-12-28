@@ -1,13 +1,15 @@
 ---
 name: codeweft-spec
-description: Ground a new or revised OpenSpec change or to-spec proposal in Codeweft evidence. Use when writing requirements, acceptance scenarios or implementation decisions from repository behavior.
+description: Use Codeweft MCP before drafting a spec, OpenSpec change or implementation plan. Trace affected callers and optionally attach a private graph snapshot.
 ---
 
 # Codeweft evidence for specs
 
 Keep the requested template and publication policy. In Codeweft, follow [SpecOps](../../../SPECOPS.md). Read accepted requirements, active proposals and relevant decisions first. Preserve conflicts for review.
 
-Use [codeweft-search](../codeweft-search/SKILL.md) with the feature name, current behavior, target behavior and “Markdown docs”. Reuse existing results from this task after checking freshness. For shared contracts include impact. Request only missing evidence when the first pass lacks an essential role.
+Before deciding the scope, use [codeweft-search](../codeweft-search/SKILL.md) with the feature name and a concrete behavior. Trace a decision point with `impact_analysis`. Check the caller, the write or read boundary, and an existing test in source. Search requirements separately if a route query only found code. Reuse current results. Prioritize evidence that can change a decision over a smaller token count.
+
+For a requested snapshot, follow [Attach a graph snapshot](../../../docs/integrations/spec.md#attach-a-graph-snapshot). Link the private attachment from the plan or spec. If files cannot be saved, include the same trace inline. Keep the plan usable without the attachment. Recheck its anchors before implementation.
 
 For a repeatable [local review](../../../docs/integrations/spec.md), request `intent: "change"` and `include_hashes: true` with direct or rerank search. Save the structured result privately. Draft the human decisions and scenario first. Run `codeweft spec` on the draft or the previous proposal, keeping edits outside the generated review. Use `--manual` only for locally inspected ranges. Review conflicts and check missing roles yourself before accepting the output.
 

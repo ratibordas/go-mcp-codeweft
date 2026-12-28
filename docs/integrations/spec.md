@@ -33,6 +33,26 @@ If MCP is unavailable, use scoped local reads. Write a manual JSON file like the
 {"evidence":[{"type":"code","path":"service.go","symbol":"delivery.Confirm","role":"service","start_line":11,"end_line":15}]}
 ```
 
+## Attach a graph snapshot
+
+Before drafting a plan, run `search_context` to locate the behavior. Trace the decision point using `impact_analysis`. Local graph traversal works in direct mode without embeddings. A [workspace](workspace.md) needs explicit IDs on both calls. Example arguments for two projects follow.
+
+```json
+{"repository_ids":["web","api"],"question":"GET /api/orders","intent":"change","include_hashes":true,"max_tokens":1200}
+```
+
+```json
+{"repository_ids":["web","api"],"origin_repository_id":"api","symbol":"GET /api/orders","direction":"both","depth":1,"max_tokens":1000}
+```
+
+If a name appears twice, replace `symbol` with `path` and use depth 2. A file result can include neighbors of several declarations. Only draw direct edges from a depth-1 symbol result after checking the call site. Check dynamic requests, callbacks and missing tests in source. Record manual links separately. Never infer a cross-project contract from names or an empty result.
+
+When an attachment is useful, save a private `graph.json` beside the draft. Use an array of calls, each with `tool`, `arguments` and the corresponding `structuredContent`. Keep only relevant calls. Include the capture time, scope exclusions and the revision per checkout. Record file hashes for dirty files or exported source selections. Keep repository states, generations, warnings, gaps and truncation. Label partial traces and failed lookups. Skip raw source, credentials and absolute roots. Keep private attachments out of public proposals.
+
+Link it as `[Dependency snapshot](graph.json)`. Summarize the verified chain, affected decisions, unanswered questions and acceptance tests in the draft. A snapshot covers only the queried neighborhood. The offline `spec` command still takes a single-project search result.
+
+Before implementation, repeat the scoped search and impact calls. Compare repository IDs, generations, hashes and relevant ranges. If any project is pending, a generation changed between calls or the checkout differs, mark the affected trace stale. Recheck it before replacing the attachment. Preserve the author's decisions and flag any whose evidence changed.
+
 ## Compare matched runs
 
 Use `codeweft compare --pairs FILE` with a JSON array for one task, candidate mode and cache regime. Record the actual benchmark score and a separate deliverable review for every attempt. List stable locations including ranges. Retain failed runs. The CLI aggregates supplied records and cannot authenticate telemetry or review the deliverable. An illustrative pair with an unknown worker follows.
