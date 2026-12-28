@@ -1,12 +1,24 @@
 package agent
 
 import (
-	"path"
 	"regexp"
 	"strings"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
+
+// TestDeclaration recognizes indexed test names. A JS helper in a test
+// file is not a test registration, even when its name starts with "test".
+func TestDeclaration(file, symbol string) bool {
+	name := symbol[strings.LastIndex(symbol, ".")+1:]
+	switch {
+	case strings.HasSuffix(file, "_test.go"):
+		return strings.HasPrefix(name, "Test") && len(name) > 4 && (name[4] < 'a' || name[4] > 'z') && name != "TestMain"
+	case strings.HasSuffix(file, ".py"):
+		return strings.HasPrefix(name, "test_")
+	}
+	return false
+}
 
 var changeRoles = []string{"registration", "handler", "interface", "service", "data_access", "model", "dto", "status", "test", "mock", "wiring"}
 var routeRegistration = regexp.MustCompile(`(?i)\.(handlefunc|handle|get|put|delete|post|patch|options|route)\s*\(\s*["']`)
@@ -26,7 +38,6 @@ func roleFor(c core.Candidate, source string) string {
 	file := strings.ToLower(c.Path)
 	symbol := strings.ToLower(c.Symbol)
 	name := symbol[strings.LastIndex(symbol, ".")+1:]
-	base := path.Base(file)
 	switch {
 	case c.Type == "route":
 		return "registration"
@@ -34,14 +45,12 @@ func roleFor(c core.Candidate, source string) string {
 		return "caller"
 	case c.Relation == "registers" && c.Direction == "downstream":
 		return "handler"
-	case c.Language == "python" && c.Type == "method" && strings.HasPrefix(name, "test_"):
+	case (c.Type == "function" || c.Type == "method" && c.Language == "python") && TestDeclaration(c.Path, c.Symbol):
 		return "test"
 	case (c.Type == "method" || c.Type == "function") && (strings.Contains(symbol, "fake") || strings.Contains(symbol, "mock") || strings.Contains(file, "/mocks/")):
 		return "mock"
 	case c.Relation == "test_setup":
 		return "test_setup"
-	case c.Type == "function" && (strings.HasPrefix(name, "test") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")):
-		return "test"
 	case c.Type == "interface":
 		return "interface"
 	case c.Type == "constant":

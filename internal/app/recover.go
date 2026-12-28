@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
@@ -22,7 +22,7 @@ func recoverEvidence(ctx context.Context, g *graph.Graph, req core.SearchRequest
 			continue
 		}
 		if testLocation(c.Path) {
-			test = true
+			test = test || agent.TestDeclaration(c.Path, c.Symbol)
 		} else {
 			code = true
 		}
@@ -35,7 +35,7 @@ func recoverEvidence(ctx context.Context, g *graph.Graph, req core.SearchRequest
 		return items
 	}
 	hit, ok := g.Recover(ctx, terms, req.Paths, func(c core.Candidate) bool {
-		return code == testLocation(c.Path) && (!code || strings.HasPrefix(strings.ToLower(c.Symbol[strings.LastIndex(c.Symbol, ".")+1:]), "test") || strings.Contains(c.Path, ".test.") || strings.Contains(c.Path, ".spec."))
+		return code == testLocation(c.Path) && (!code || agent.TestDeclaration(c.Path, c.Symbol))
 	})
 	if !ok {
 		return items

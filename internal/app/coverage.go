@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 )
@@ -31,7 +32,7 @@ func checkEvidence(states []core.RepositoryState, evidence []core.Evidence, chan
 		}
 		r := repos[id]
 		if role == "test" || testLocation(file) {
-			r.test = true
+			r.test = r.test || agent.TestDeclaration(file, symbol)
 			return false
 		}
 		r.code = true

@@ -575,3 +575,19 @@ func TestWorkspaceAdaptiveRechecksAfterFailure(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestWorkspaceHelperNotTest(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{"view.ts": "export function confirmAddress(){}\n", "view.test.ts": "function confirmAddressDialog(){}\n"})
+	client := workspaceClient(t, map[string]string{"web": root})
+	var result core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": []string{"web"}, "question": "confirmAddress confirmAddressDialog", "intent": "change"}, &result)
+	if result.Coverage == nil || !slices.Contains(result.Coverage.Missing, "web/test") || slices.Contains(result.Coverage.Missing, "web/code") {
+		t.Fatal(result)
+	}
+	for _, e := range result.Evidence {
+		if e.Role == "test" {
+			t.Fatal(e)
+		}
+	}
+}

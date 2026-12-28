@@ -59,4 +59,4 @@
 - [x] 10.3 Test local value transfer, receiver methods, grouping keys and reassignment.
 - [x] 10.4 Verify the compact dictionary through public MCP calls.
 - [x] 10.5 Test opt-in ranking, invalid references, timeouts and changes during inference.
-- [ ] 10.6 Repeat the private comparison with local chat disabled and record the results.
+- [x] 10.6 Repeat the private comparison with local chat disabled and record the results.

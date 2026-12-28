@@ -83,3 +83,21 @@ func TestCheckDecision(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestHelperIsNotTestEvidence(t *testing.T) {
+	states := []core.RepositoryState{{RepositoryID: "web", Generation: 1, State: "ready"}}
+	for _, tc := range []struct {
+		path, symbol string
+		valid        bool
+	}{
+		{"x.test.tsx", "confirmAddress", false}, {"x.spec.js", "testHelper", false},
+		{"tests/x.py", "setup", false}, {"test_x.py", "Case.test_save", true},
+		{"x_test.go", "Testinvoice", false}, {"x_test.go", "TestInvoice", true},
+	} {
+		e := core.Evidence{Path: tc.path, Symbol: tc.symbol, Role: "test", Type: "code", Generation: 1, RepositoryID: "web"}
+		c := checkEvidence(states, []core.Evidence{e}, true, false, nil, "")
+		if !slices.Contains(c.Missing, "web/code") || slices.Contains(c.Missing, "web/test") == tc.valid {
+			t.Fatal(tc, c)
+		}
+	}
+}
