@@ -63,3 +63,5 @@ Compute checkout-relative navigation hints only for sibling roots. Preserve auth
 ## Bounded workspace enrichment
 
 Use active graph metadata before the existing byte verification step. Missing code or change tests trigger one complementary lookup per selected repository, limited to 50,000 ordered declarations and twelve terms. No second database query or background index is required. Rank repository diversity before test diversity. Keep unproven edges distinct from verified contracts.
+
+Cache HTTP hints on each immutable graph. Recheck routing dependencies and treat dynamic matches as inferred. Parse bounded local function bodies on demand for value-flow hints. Compact text uses answer-local references while structured output remains compatible. Optional loopback ranking runs after project gates are released. Validate references, repeat verification after the turn and fall back on failure. Keep snapshots deterministic.

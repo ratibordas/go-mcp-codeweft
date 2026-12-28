@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,6 +33,9 @@ func connectWorkspace(t *testing.T, roots map[string]string, options *mcp.Client
 }
 
 func connectIndexedWorkspace(t *testing.T, roots map[string]string, options *mcp.ClientOptions, overlays map[string]string, contracts ...map[string]string) *mcp.ClientSession {
+	return configuredWorkspace(t, roots, options, overlays, nil, contracts...)
+}
+func configuredWorkspace(t *testing.T, roots map[string]string, options *mcp.ClientOptions, overlays, env map[string]string, contracts ...map[string]string) *mcp.ClientSession {
 	t.Helper()
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
 	if dsn == "" {
@@ -53,6 +58,9 @@ func connectIndexedWorkspace(t *testing.T, roots map[string]string, options *mcp
 		t.Fatal(err)
 	}
 	ws, err := app.OpenWorkspace(cfg, func(key string) (string, bool) {
+		if v, ok := env[key]; ok {
+			return v, true
+		}
 		v, ok := map[string]string{"CODEWEFT_CLICKHOUSE_DSN": dsn, "CODEWEFT_MODE": "direct"}[key]
 		return v, ok
 	})
@@ -547,5 +555,23 @@ func TestWorkspaceCompactDictionary(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatal(want, body)
 		}
+	}
+}
+
+func TestWorkspaceAdaptiveRechecksAfterFailure(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{"entry.ts": "export function updateInvoice(){}\nexport function readInvoice(){updateInvoice()}\n"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := os.WriteFile(filepath.Join(root, "entry.ts"), []byte("export function changed(){}"), 0600); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(503)
+	}))
+	defer srv.Close()
+	client := configuredWorkspace(t, map[string]string{"api": root}, nil, nil, map[string]string{"CODEWEFT_WORKSPACE_ADAPTIVE": "true", "CODEWEFT_CHAT_PROVIDER": "openai", "CODEWEFT_CHAT_BASE_URL": srv.URL})
+	var out core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": []string{"api"}, "intent": "change", "question": "updateInvoice readInvoice"}, &out)
+	if len(out.Evidence) > 0 || out.Timing.ModelTurns != 1 || out.Freshness.State != "partial" || out.Coverage.Status != "incomplete" || len(out.Warnings) == 0 {
+		t.Fatal(out)
 	}
 }

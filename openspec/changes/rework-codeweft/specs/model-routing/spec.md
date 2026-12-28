@@ -27,3 +27,12 @@ The search skill SHALL support Codex, Claude Code, Gemini CLI and OpenCode using
 
 - **WHEN** a signed-in client has MCP tools but lacks delegation and provider keys
 - **THEN** direct local search remains available and does not request subscription credentials
+
+### Requirement: Adaptive workspace ranking
+
+The workspace SHALL default to deterministic retrieval and permit opt-in loopback ranking for complex queries.
+
+#### Scenario: Adaptive workspace ranking
+
+- **WHEN** the provider times out or supplies invalid references
+- **THEN** the server returns reverified deterministic results, reports fallback and suppresses immediate retries

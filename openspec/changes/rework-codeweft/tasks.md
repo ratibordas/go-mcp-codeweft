@@ -51,3 +51,12 @@
 
 - [x] 9.1 Verify sibling read paths, duplicate names, origin isolation, and bounded ranking via MCP.
 - [x] 9.2 Check retained evidence across selected repositories, expose missing verification steps and repeat the blind draft comparison.
+
+## 10. Workspace evidence improvements
+
+- [x] 10.1 Recover missing declarations and test candidates within scope.
+- [x] 10.2 Exercise HTTP navigation, reverse lookup, method mismatches and route edits.
+- [x] 10.3 Test local value transfer, receiver methods, grouping keys and reassignment.
+- [x] 10.4 Verify the compact dictionary through public MCP calls.
+- [x] 10.5 Test opt-in ranking, invalid references, timeouts and changes during inference.
+- [ ] 10.6 Repeat the private comparison with local chat disabled and record the results.

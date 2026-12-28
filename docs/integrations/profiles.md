@@ -69,3 +69,16 @@ For Basalt or another authorized OpenAI-compatible service, configure the follow
 - Enable `CODEWEFT_MODE=rerank` for that server after successful verification. To disable it restart in `direct` mode.
 
 Only search can request ranking. The model receives the question and verified location metadata, including relative paths, symbols and headings. Source excerpts and file hashes stay out of the ranking request. The candidate cap is 12,000 UTF-8 bytes and output is limited to 1,024 tokens. A single chat request can reorder supplied references. Missing references retain their relative order. Invalid output or timeout leaves verified direct results with a warning. No retry, additional worker, or fallback provider is used for project data.
+
+## Optional adaptive workspace search
+
+Keep `CODEWEFT_MODE=direct`. Workspace search defaults to deterministic local retrieval. To allow one ranking turn on an already running local OpenAI-compatible endpoint, set these server environment variables and restart. Adjust the port and model ID for the local server.
+
+```sh
+export CODEWEFT_WORKSPACE_ADAPTIVE=true
+export CODEWEFT_CHAT_PROVIDER=openai
+export CODEWEFT_CHAT_BASE_URL=http://127.0.0.1:8000/v1
+export CODEWEFT_CHAT_MODEL=qwen4-35b-a3b
+```
+
+Only a loopback endpoint is accepted, including when remote trust is configured. The existing API key option applies. No service is started. A ready search with at least two hits can be ranked for changes or likely truncation. Exact symbol, file and literal route lookups skip ranking. Only the question and verified candidate metadata are sent. References are validated and the selected files are checked again after a turn. Allow one extra verification pass of up to 32 MiB. Only one local turn per workspace may be in flight. Timeout is four seconds, followed by a minute of direct retrieval after failure. Fallback is visible in warnings and usage is in timing. Indexing, impact and reproducible snapshots stay deterministic. The separate explicit snapshot brief retains its own provider policy. Unset the adaptive flag for fully direct search.

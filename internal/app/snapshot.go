@@ -61,7 +61,7 @@ func (ws *Workspace) Snapshot(ctx context.Context, p Plan) (Snapshot, error) {
 		}
 		seen[d.Name] = true
 	}
-	search, err := ws.Search(ctx, p.IDs, core.SearchRequest{Question: p.Question, Intent: "change", IncludeHashes: true, MaxTokens: 2400}, nil)
+	search, err := ws.search(ctx, p.IDs, core.SearchRequest{Question: p.Question, Intent: "change", IncludeHashes: true, MaxTokens: 2400}, nil, nil)
 	if err != nil {
 		return Snapshot{}, err
 	}

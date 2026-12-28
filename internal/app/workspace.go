@@ -24,6 +24,7 @@ import (
 )
 
 type Workspace struct {
+	ranker     *adaptiveRanker
 	operations map[string][]graph.Operation
 	contracts  []contract
 	projects   map[string]*repository
@@ -68,6 +69,10 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 	}
 	ws := &Workspace{projects: map[string]*repository{}, slots: make(chan struct{}, 2)}
 	ws.operations = map[string][]graph.Operation{}
+	ws.ranker, err = workspaceRanker(lookup)
+	if err != nil {
+		return nil, err
+	}
 	for _, entry := range spec.Repositories {
 		if entry.OpenAPI != "" {
 			ops, err := loadOperations(entry.OpenAPI)
@@ -285,6 +290,10 @@ func (ws *Workspace) Index(ctx context.Context, ids []string, mode indexer.Mode,
 }
 
 func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRequest, sink core.ProgressSink) (core.ContextResult, error) {
+	return ws.search(ctx, ids, req, sink, ws.ranker)
+}
+
+func (ws *Workspace) search(ctx context.Context, ids []string, req core.SearchRequest, sink core.ProgressSink, ranker *adaptiveRanker) (core.ContextResult, error) {
 	start := time.Now()
 	projects, err := ws.selectProjects(ids)
 	if err != nil {
@@ -357,6 +366,10 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 	}
 	if len(parts) > 1 {
 		retrieval.PrioritizeWorkspace(req.Question, out.Evidence)
+	}
+	ranker.rank(ctx, req, &out, requested)
+	if out.Timing.ModelTurns > 0 {
+		recheckRanked(ctx, &out, projects, req, raw)
 	}
 	if change {
 		reserveTests(out.Evidence)
