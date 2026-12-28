@@ -145,7 +145,7 @@ func (idx *Index) Edges(active map[string]core.FileState, units []core.CodeUnit)
 	files := map[string][]*core.CodeUnit{}
 	for i := range units {
 		u := &units[i]
-		if u.ID != "" && u.FileHash != "" && u.FileHash == idx.hashes[u.Path] && u.Generation == active[u.Path].Generation && u.Kind != "file" && u.Kind != "package" && u.Kind != "route" {
+		if u.ID != "" && u.FileHash != "" && u.FileHash == idx.hashes[u.Path] && u.Generation == active[u.Path].Generation && u.Kind != "file" && u.Kind != "package" && u.Kind != "route" && u.Kind != "unresolved" {
 			files[u.Path] = append(files[u.Path], u)
 		}
 	}

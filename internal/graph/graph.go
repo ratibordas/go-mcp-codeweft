@@ -253,7 +253,7 @@ func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactRes
 	if origin.Kind == "file" && origin.Path != "" {
 		for _, child := range g.idsByPath[origin.Path] {
 			u := g.unitsByID[child]
-			if u.Kind != "package" && u.Kind != "file" && u.FileHash == origin.FileHash {
+			if u.Kind != "package" && u.Kind != "file" && u.Kind != "unresolved" && u.FileHash == origin.FileHash {
 				seeds = append(seeds, child)
 			}
 		}

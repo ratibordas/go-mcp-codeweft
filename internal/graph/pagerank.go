@@ -1,8 +1,9 @@
 package graph
 
 import (
-	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"slices"
+
+	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
 // PageRank diffuses a query prior only within the already scoped candidate set.
@@ -15,7 +16,7 @@ func (g *Graph) PageRank(candidates, seeds []core.Candidate) map[string]float64 
 	pos := map[string]int{}
 	for _, c := range candidates {
 		u, ok := g.unitsByID[c.ID]
-		if !ok || u.Kind == "file" || u.Kind == "package" || u.Path != c.Path || u.FileHash != c.FileHash {
+		if !ok || u.Kind == "file" || u.Kind == "package" || u.Kind == "unresolved" || u.Path != c.Path || u.FileHash != c.FileHash {
 			continue
 		}
 		if _, ok := pos[c.ID]; ok {
