@@ -77,7 +77,10 @@ func budgetChange(result core.ContextResult, requested int, unverified map[strin
 	var other []core.Evidence
 	var first []core.Evidence
 	for _, e := range result.Evidence {
-		if e.Role != "" && !seen[e.Role] || e.RepositoryID != "" && !repos[e.RepositoryID] {
+		if e.Role != "" && !seen[e.Role] || e.RepositoryID != "" && (!repos[e.RepositoryID] || e.Role == "test" && !repos[e.RepositoryID+"/test"]) {
+			if e.Role == "test" {
+				repos[e.RepositoryID+"/test"] = true
+			}
 			repos[e.RepositoryID] = true
 			first = append(first, e)
 			seen[e.Role] = true

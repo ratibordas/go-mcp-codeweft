@@ -56,3 +56,12 @@ The workspace SHALL distinguish filesystem read paths from repository-relative M
 
 - **WHEN** a read path belongs to another selected repository or contains traversal
 - **THEN** the server rejects it without switching repositories
+
+### Requirement: Bounded evidence recovery
+
+Search SHALL attempt a scoped graph lookup for missing implementation or change tests without requiring a provider.
+
+#### Scenario: Bounded evidence recovery
+
+- **WHEN** a relevant declaration was absent from the first pass
+- **THEN** any recovered candidate must pass the original path, generation, hash and budget checks

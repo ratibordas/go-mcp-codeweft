@@ -84,6 +84,24 @@ func PrioritizeWorkspace(question string, items []core.Evidence) {
 	}
 }
 
+// RecoveryTerms keeps the second pass tied to the requested subject.
+func RecoveryTerms(question string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, term := range extractTerms(question) {
+		t := strings.ToLower(term)
+		if len(t) < 4 || len(t) > 100 || seen[t] || searchQualifiers[t] || searchStopwords[t] {
+			continue
+		}
+		seen[t] = true
+		out = append(out, t)
+		if len(out) == 12 {
+			break
+		}
+	}
+	return out
+}
+
 func extractTerms(question string) []string {
 	seen := map[string]bool{}
 	terms := []string{}

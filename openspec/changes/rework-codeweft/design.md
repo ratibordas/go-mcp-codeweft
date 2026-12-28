@@ -59,3 +59,7 @@ Use structured edge keys and deterministic adjacency order. Prepare graph, manif
 ## Retained evidence
 
 Compute checkout-relative navigation hints only for sibling roots. Preserve authority in the selected repository and verify the path there. Reserve a leading candidate from each repository before repeated hits. Apply the structural checks after budgeting and across the retained snapshot. Traverse only parsed mappings for repository connectivity. The result depends on the current evidence, requires no additional storage reads or model calls and leaves legacy single-project behavior intact.
+
+## Bounded workspace enrichment
+
+Use active graph metadata before the existing byte verification step. Missing code or change tests trigger one complementary lookup per selected repository, limited to 50,000 ordered declarations and twelve terms. No second database query or background index is required. Rank repository diversity before test diversity. Keep unproven edges distinct from verified contracts.

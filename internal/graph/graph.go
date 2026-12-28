@@ -27,6 +27,7 @@ type Match struct {
 }
 
 type Graph struct {
+	order        []string
 	routeSources map[string][]string
 	fetchers     map[string][]string
 	routes       nextRoutes
@@ -57,7 +58,8 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 			g.unitsByID[unit.ID] = unit
 		}
 	}
-	for _, id := range sortedMapKeys(g.unitsByID) {
+	g.order = sortedMapKeys(g.unitsByID)
+	for _, id := range g.order {
 		unit := g.unitsByID[id]
 		if unit.Kind == "route" && (unit.Language == "javascript" || unit.Language == "typescript") {
 			g.routes.add(unit.QualifiedName, id)

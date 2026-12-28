@@ -294,6 +294,9 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 	errs := ws.run(ctx, projects, 15*time.Second, sink, func(ctx context.Context, i int, a *App, sink core.ProgressSink) error {
 		var e error
 		raw[i], e = a.Retrieval.RetrieveShare(ctx, req, sink, len(projects), a.Store.SearchShare(len(projects)))
+		if e == nil && len(raw[i].Pending) == 0 {
+			raw[i].Candidates = recoverEvidence(ctx, a.Index.Graph(), req, raw[i].Candidates)
+		}
 		return e
 	})
 	if ctx.Err() != nil {
@@ -344,8 +347,11 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 	}
 	if len(parts) > 1 {
 		retrieval.PrioritizeWorkspace(req.Question, out.Evidence)
-		reserveRepositories(out.Evidence)
 	}
+	if change {
+		reserveTests(out.Evidence)
+	}
+	reserveRepositories(out.Evidence)
 	for i := range out.Evidence {
 		e := &out.Evidence[i]
 		e.ID = fmt.Sprintf("%s%d", strings.TrimRight(e.ID, "0123456789"), i+1)

@@ -98,3 +98,7 @@ Make workspace impact usable during planning. Attach selected decision traces to
 ## Workspace review follow-up
 
 Authors need to open evidence in sibling checkouts and identify gaps before attaching a snapshot. Keep scoped paths stable and distinguish missing structural evidence from a claim of semantic completeness.
+
+## Assisted workspace evidence
+
+Recover missing declarations, connect client and server candidates, trace value transformations, compress repeated paths and optionally refine difficult searches with a local model. Keep the model-free path usable and retain explicit authority over repository selection.
