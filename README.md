@@ -34,7 +34,7 @@ For change coverage, call `search_context` with a concrete identifier or route i
 
 Set `CODEWEFT_COMPACT=true` in the server environment before startup to get one line per location in the text of successful `search_context` and `impact_analysis` results. For example, `C1 api.go:9-12 delivery.ConfirmHandler role=handler` identifies a cited range. Single lines use `path:line`. Paths containing spaces or colons are quoted. The text keeps Markdown quotes, graph direction and resolution, coverage gaps, warnings, freshness and the existing evidence budget.
 
-The typed `structuredContent` still carries every field, including timings. Clients that parse JSON from text should leave the option unset. Unset it and restart to restore the default JSON text.
+The typed `structuredContent` still carries every field, including timings. When you request `include_hashes` in direct or rerank mode, save `structuredContent` for [proposal review](docs/integrations/spec.md). The compact text omits the project ID and file hashes. Clients that parse JSON from text should leave the option unset. Unset it and restart to restore the default JSON text.
 
 In one offline SDK replay of the English [delivery question](testdata/benchmark/delivery.json), text shrank from 2,544 to 870 bytes and the serialized MCP result from 5,632 to 3,497 bytes. Both formats used identical evidence with all 12 required roles. Client token usage depends on what the host forwards. Run `go test -tags integration ./internal/mcpserver -run TestOfflineChangeCoverage -v` with `CODEWEFT_TEST_CLICKHOUSE_DSN` pointing at a disposable database to compare both formats on three fixtures.
 
@@ -76,13 +76,17 @@ export CODEWEFT_CLICKHOUSE_DSN=clickhouse://localhost:9000/codeweft
 ```text
 codeweft serve --project PATH [--config FILE]
 codeweft index --project PATH [--config FILE] [--full]
-codeweft search --project PATH [--config FILE] --question TEXT [--max-tokens N]
+codeweft search --project PATH [--config FILE] --question TEXT [--max-tokens N] [--intent change] [--include-hashes]
+codeweft spec --project PATH [--config FILE] --proposal FILE --evidence FILE [--manual]
+codeweft compare --pairs FILE
 codeweft status --project PATH [--config FILE]
 codeweft benchmark --project PATH [--config FILE] --suite FILE
 codeweft purge --project PATH [--config FILE] --yes
 ```
 
 Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` prints the canonical root and its SHA-256 project identity before deleting only that project's ClickHouse rows.
+
+`spec` writes Markdown to stdout. See the [proposal and comparison walkthrough](docs/integrations/spec.md) for reusing MCP results, checking a changed dependency and comparing verified runs. Both `spec` and `compare` work offline.
 
 ## MCP tools
 

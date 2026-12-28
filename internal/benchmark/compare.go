@@ -1,7 +1,9 @@
 package benchmark
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 )
 
@@ -11,6 +13,21 @@ type Usage struct {
 	Input  int `json:"input"`
 	Cached int `json:"cached"`
 	Output int `json:"output"`
+}
+
+// Missing counters must not turn unknown worker usage into a free run.
+func (u *Usage) UnmarshalJSON(data []byte) error {
+	var counters struct{ Input, Cached, Output *int }
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&counters); err != nil {
+		return err
+	}
+	if counters.Input == nil || counters.Cached == nil || counters.Output == nil {
+		return errors.New("provide input, cached and output or use null for unknown hosted usage")
+	}
+	*u = Usage{Input: *counters.Input, Cached: *counters.Cached, Output: *counters.Output}
+	return nil
 }
 
 func (u *Usage) add(v Usage) {
@@ -67,7 +84,7 @@ func summarize(samples []Sample) Summary {
 	sets := make(map[string]bool)
 	latency := make([]float64, 0, len(samples))
 	for _, r := range samples {
-		if !r.Score.Passed || !r.Verified || len(r.Evidence) == 0 || r.ElapsedMS < 0 {
+		if !r.Score.Passed || !r.Score.complete() || !r.Verified || len(r.Evidence) == 0 || r.ElapsedMS < 0 {
 			s.Failures++
 		}
 		latency = append(latency, r.ElapsedMS)

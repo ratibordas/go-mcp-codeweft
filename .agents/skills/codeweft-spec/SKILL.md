@@ -9,6 +9,8 @@ Keep the requested template and publication policy. In Codeweft, follow [SpecOps
 
 Use [codeweft-search](../codeweft-search/SKILL.md) with the feature name, current behavior, target behavior and “Markdown docs”. Reuse existing results from this task after checking freshness. For shared contracts include impact. Request only missing evidence when the first pass lacks an essential role.
 
+For a repeatable [local review](../../../docs/integrations/spec.md), request `intent: "change"` and `include_hashes: true` with direct or rerank search. Save the structured result privately. Draft the human decisions and scenario first. Run `codeweft spec` on the draft or the previous proposal, keeping edits outside the generated review. Use `--manual` only for locally inspected ranges. Review conflicts and check missing roles yourself before accepting the output.
+
 For each changed behavior record a compact trace in the design or private review:
 
 - Current observable contract and supporting evidence, including project, generation, symbol or heading and verified range.

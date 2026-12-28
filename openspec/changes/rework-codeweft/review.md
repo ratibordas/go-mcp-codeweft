@@ -100,3 +100,25 @@ The parser version upgrade refreshed two scripts and skipped an unchanged docume
 ## Stage 5.3 Independent project checks
 
 The Python parser check in stage 5.1 and a separate read-only Next.js parser and in-memory graph check both passed. The latter found registrations, exported handlers, local imports and matching literal client calls. Generated output was absent. The checks used local static analysis only. No application code or external inference ran. Private paths, source and detailed results stay local. Runtime dispatch and complete recall remain unverified.
+
+## Stage 6.1 Evidence review
+
+The [typed MCP test](../../../internal/mcpserver/spec_integration_test.go) on disposable ClickHouse 26.8.1.2041 linked the [audit proposal](../../../testdata/spec/proposal.md) to the current confirmation handler, service, store and test. The accepted plain response conflicts with a pending JSON delta. The generated review attributed both quotes and flagged the difference under the same requirement despite different parent headings. Semantic review remains with the author. A service edit at the same lines invalidated the old hash. After a move and new search the review pointed to the renamed file and retained a human idempotency decision and release gate.
+
+The [offline command](../../../docs/integrations/spec.md) requires an explicit manual fallback for unattributed results. The tests reject a different project, traversal, a symlink, exclusions and pending paths as support for a decision. Hashes are opt-in and budgeted. Verification uses the existing discovery policy, caches one bounded source per file after inspection and caps total source reads at 32 MiB. The command reads the local project and prints Markdown. There are no new SQL queries, transactions, deployment actions or migrations. Regular and race-enabled checks used one local database. Production concurrency and replication remain unmeasured.
+
+## Stage 6.2 Local paired measurements
+
+On macOS set `CODEWEFT_TEST_CLICKHOUSE_DSN` to a disposable store and run `CODEWEFT_TEST_APPLE_EMBEDDINGS=1 go test -tags integration -count=1 -v ./internal/mcpserver -run TestPairedSpecs`. The [matrix](../../../internal/mcpserver/paired_darwin_test.go) on the stage 5.1 base used separate copies, one cold search including any first index build and 30 warm calls per cell in rotating order. Each call rendered a review of a fixed audit scenario and checked paths, symbols, 12 required locations, stale ranges and preservation of the scenario. The local baseline parsed declarations in the affected Go package. Both MCP modes requested hashes within 1,200 tokens. Vectors used Apple English revision 1 as in stage 4.
+
+Times are cold / warm median / warm p95 in milliseconds. Cold includes retrieval and rendering. Stage 2 measured index-only time separately.
+
+| Fixture | Local package | Direct MCP | Direct with vectors |
+| --- | ---: | ---: | ---: |
+| Delivery | 889 / 667 / 856 | 2196 / 123 / 147 | 2219 / 154 / 192 |
+| Parcel | 761 / 606 / 660 | 1517 / 85 / 121 | 1747 / 146 / 182 |
+| Library | 955 / 548 / 644 | 2119 / 58 / 126 | 1640 / 146 / 195 |
+
+An initial harness rejected all 186 MCP samples because fixture copies lack Git metadata. Filesystem discovery was expected. After allowing just the two Git discovery and HEAD warnings, all 279 samples passed with one distinct warm location set per cell. The runs shared a workstation with other checks. Cold structured JSON measured 1,865–1,908 bytes locally and 3,689–3,733 bytes through MCP. The resulting Markdown measured 962–1,104 bytes. These are payload sizes only.
+
+This local check used no hosted model or worker. Actual primary consumption through a host-authored spec, embedding tokens, model-first and live refinement comparisons remain unknown. The [comparison command](../../../docs/integrations/spec.md#compare-matched-runs) keeps savings unknown for missing telemetry or failed reviews. Task 6.2 stays open and defaults remain unchanged.

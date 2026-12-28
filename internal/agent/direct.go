@@ -170,6 +170,9 @@ func (s *Service) directSearch(ctx context.Context, req core.SearchRequest, sink
 	}
 	defer v.root.Close()
 	result := core.ContextResult{Summary: "Current project locations.", Evidence: []core.Evidence{}, Warnings: raw.Warnings}
+	if req.IncludeHashes {
+		result.ProjectID = s.cfg.ProjectID
+	}
 	seen := map[string]bool{}
 	unverified := map[string]string{}
 	for _, c := range raw.Candidates {
@@ -195,6 +198,9 @@ func (s *Service) directSearch(ctx context.Context, req core.SearchRequest, sink
 			item.Type, item.Format, item.Heading = "documentation", "markdown", c.Heading
 			item.ID = fmt.Sprintf("D%d", len(result.Evidence)+1)
 			item.Quote = strings.TrimSpace(current)
+		}
+		if req.IncludeHashes {
+			item.FileHash = c.FileHash
 		}
 		if req.Intent == "change" {
 			if c.Resolution == "inferred" || c.Resolution == "unresolved" {

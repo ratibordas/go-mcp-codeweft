@@ -20,12 +20,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type sample struct{ symbol, body, question string }
+
 func TestSemanticHeldOut(t *testing.T) {
 	if os.Getenv("CODEWEFT_TEST_APPLE_EMBEDDINGS") != "1" || os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN") == "" {
 		t.Skip("requires macOS English embeddings and a disposable ClickHouse database")
 	}
 	root := t.TempDir()
-	type sample struct{ symbol, body, question string }
 	cases := []sample{
 		{"debit", "decrease warehouse stock", "withdraw inventory"},
 		{"refund", "reverse a payment", "return money"},
@@ -41,6 +42,12 @@ func TestSemanticHeldOut(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "module.ts"), []byte(src.String()), 0600); err != nil {
 		t.Fatal(err)
 	}
+	server := appleEncoder(t)
+	clients := []*mcp.ClientSession{semanticClient(t, root, server.URL, "", ""), semanticClient(t, root, server.URL, "apple-en-r1", "512")}
+	compareSemantic(t, clients, cases)
+}
+
+func appleEncoder(t *testing.T) *httptest.Server {
 	cmd := exec.CommandContext(t.Context(), "swift", "../../testdata/benchmark/semantic.swift")
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -53,7 +60,7 @@ func TestSemanticHeldOut(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { in.Close(); cmd.Wait() }()
+	t.Cleanup(func() { in.Close(); cmd.Wait() })
 	scanner := bufio.NewScanner(out)
 	if !scanner.Scan() {
 		t.Fatal("local English encoder unavailable")
@@ -78,8 +85,11 @@ func TestSemanticHeldOut(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"embeddings": vectors})
 	}))
-	defer server.Close()
-	clients := []*mcp.ClientSession{semanticClient(t, root, server.URL, "", ""), semanticClient(t, root, server.URL, "apple-en-r1", "512")}
+	t.Cleanup(server.Close)
+	return server
+}
+
+func compareSemantic(t *testing.T, clients []*mcp.ClientSession, cases []sample) {
 	for k, c := range clients {
 		start := time.Now()
 		r := semanticSearch(t, c, cases[0].question)

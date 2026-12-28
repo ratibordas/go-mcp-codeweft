@@ -129,6 +129,17 @@ func TestComparisonRequiresCompleteUsageAndVerifiedDelivery(t *testing.T) {
 	}
 }
 
+func TestComparisonRejectsContradictoryQuality(t *testing.T) {
+	base := Sample{Primary: &Usage{Input: 100}, Worker: &Usage{}, Verified: true, Score: Score{Passed: true}, Evidence: []string{"a"}}
+	short := base
+	short.Primary = &Usage{Input: 10}
+	short.Score.MissingRoles = []string{"consumer"}
+	result := Compare([]Pair{{Baseline: base, Candidate: short}})
+	if result.MedianSavingsPercent != nil || result.Candidate.Failures != 1 {
+		t.Fatalf("incomplete report %+v", result)
+	}
+}
+
 func TestRunCountsEvidenceThatDoesNotMatchCurrentFile(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "api.md"), []byte("current\n"), 0o600); err != nil {

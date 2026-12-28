@@ -31,7 +31,7 @@
 
 ## 6. Evidence-backed specs and single-project acceptance
 
-- [ ] 6.1 Produce and refresh a proposal from code and conflicting Markdown. Verify accepted requirements, gaps, scenarios, attribution and stale-reference handling.
+- [x] 6.1 Produce and refresh a proposal from code and conflicting Markdown. Verify accepted requirements, gaps, scenarios, attribution and stale-reference handling.
 - [ ] 6.2 Run the paired acceptance matrix. Record cold and warm results, total hosted usage and unresolved checks before promoting any defaults.
 
 ## 7. Multi-repository support last

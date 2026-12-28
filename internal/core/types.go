@@ -71,10 +71,11 @@ type Candidate struct {
 }
 
 type SearchRequest struct {
-	Intent    string   `json:"intent,omitempty"`
-	Question  string   `json:"question"`
-	Paths     []string `json:"paths,omitempty"`
-	MaxTokens int      `json:"max_tokens,omitempty"`
+	IncludeHashes bool     `json:"include_hashes,omitempty"`
+	Intent        string   `json:"intent,omitempty"`
+	Question      string   `json:"question"`
+	Paths         []string `json:"paths,omitempty"`
+	MaxTokens     int      `json:"max_tokens,omitempty"`
 }
 
 type ImpactRequest struct {
@@ -147,6 +148,7 @@ type RetrievalResult struct {
 }
 
 type Evidence struct {
+	FileHash   string `json:"file_hash,omitempty"`
 	Role       string `json:"role,omitempty"`
 	ID         string `json:"id"`
 	Type       string `json:"type"`
@@ -192,6 +194,7 @@ type Gap struct {
 }
 
 type ContextResult struct {
+	ProjectID string     `json:"project_id,omitempty"`
 	Gaps      []Gap      `json:"gaps,omitempty"`
 	Summary   string     `json:"summary"`
 	Evidence  []Evidence `json:"evidence"`

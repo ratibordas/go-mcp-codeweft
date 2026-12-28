@@ -42,6 +42,9 @@ func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest,
 	if s.cfg.Direct != nil {
 		return s.directSearch(ctx, request, sink)
 	}
+	if request.IncludeHashes {
+		return core.ContextResult{}, errors.New("include_hashes requires direct or rerank mode")
+	}
 	result, err := s.run(ctx, searchCommand, request, sink, func(raw json.RawMessage, state *runState) (any, error) {
 		return s.validateContext(raw, state, requestedTokens(request.MaxTokens, s.cfg.MaxTokens))
 	})
@@ -370,10 +373,11 @@ func requestedTokens(requested, fallback int) int {
 func budgetContext(result core.ContextResult, requested int) core.ContextResult {
 	// Count the serialized evidence payload, including compact gap metadata.
 	header, _ := json.Marshal(struct {
-		Summary  string          `json:"summary"`
-		Evidence []core.Evidence `json:"evidence"`
-		Gaps     []core.Gap      `json:"gaps,omitempty"`
-	}{result.Summary, []core.Evidence{}, result.Gaps})
+		ProjectID string          `json:"project_id,omitempty"`
+		Summary   string          `json:"summary"`
+		Evidence  []core.Evidence `json:"evidence"`
+		Gaps      []core.Gap      `json:"gaps,omitempty"`
+	}{result.ProjectID, result.Summary, []core.Evidence{}, result.Gaps})
 	used := len(header)
 	kept := []core.Evidence{}
 	for _, item := range result.Evidence {

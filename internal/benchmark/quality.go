@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
@@ -52,7 +51,7 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 			}
 			files[e.Path] = lines
 		}
-		if !matchesRange(e, lines) {
+		if e.FileHash != "" && e.FileHash != manifest[e.Path].Hash || !e.MatchesRange(lines) {
 			score.Stale++
 			continue
 		}
@@ -90,22 +89,10 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 			score.MissingRoles = append(score.MissingRoles, r.Role)
 		}
 	}
-	score.Passed = len(valid) > 0 && score.Stale+score.Duplicates+len(score.MissingPaths)+len(score.MissingSymbols)+len(score.MissingRoles) == 0 && !score.OverBudget
+	score.Passed = len(valid) > 0 && score.complete()
 	return score
 }
 
-func matchesRange(e core.Evidence, lines []string) bool {
-	if e.StartLine == 0 || e.EndLine < e.StartLine || int(e.EndLine) > len(lines) {
-		return false
-	}
-	body := strings.Join(lines[e.StartLine-1:e.EndLine], "\n")
-	if e.Type == "documentation" {
-		return strings.TrimSpace(e.Quote) != "" && strings.Contains(body, e.Quote)
-	}
-	if e.Symbol == "" || e.Symbol == e.Path {
-		return strings.TrimSpace(body) != ""
-	}
-	name := e.Symbol[strings.LastIndex(e.Symbol, ".")+1:]
-	tokens := strings.FieldsFunc(body, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	return slices.Contains(tokens, name)
+func (s Score) complete() bool {
+	return s.Stale == 0 && s.Duplicates == 0 && len(s.MissingPaths)+len(s.MissingSymbols)+len(s.MissingRoles) == 0 && !s.OverBudget
 }

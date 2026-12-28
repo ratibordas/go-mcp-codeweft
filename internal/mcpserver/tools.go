@@ -24,10 +24,11 @@ type Services struct {
 }
 
 type searchInput struct {
-	Intent    string   `json:"intent,omitempty" jsonschema:"optional lookup or change for explicit coverage"`
-	Question  string   `json:"question" jsonschema:"question about the current project"`
-	Paths     []string `json:"paths,omitempty" jsonschema:"optional project-relative path scopes"`
-	MaxTokens int      `json:"max_tokens,omitempty" jsonschema:"maximum context tokens from 256 to 12000"`
+	IncludeHashes bool     `json:"include_hashes,omitempty" jsonschema:"include project and file hashes for local spec review in direct or rerank mode"`
+	Intent        string   `json:"intent,omitempty" jsonschema:"optional lookup or change for explicit coverage"`
+	Question      string   `json:"question" jsonschema:"question about the current project"`
+	Paths         []string `json:"paths,omitempty" jsonschema:"optional project-relative path scopes"`
+	MaxTokens     int      `json:"max_tokens,omitempty" jsonschema:"maximum context tokens from 256 to 12000"`
 }
 
 type impactInput struct {
@@ -51,7 +52,7 @@ func registerTools(server *mcp.Server, services Services) {
 			if services.Commands == nil {
 				return nil, core.ContextResult{}, errors.New("model command service is unavailable")
 			}
-			output, err := services.Commands.SearchContext(ctx, core.SearchRequest{Intent: input.Intent, Question: input.Question, Paths: input.Paths, MaxTokens: input.MaxTokens}, progressSink(request))
+			output, err := services.Commands.SearchContext(ctx, core.SearchRequest{Intent: input.Intent, Question: input.Question, Paths: input.Paths, MaxTokens: input.MaxTokens, IncludeHashes: input.IncludeHashes}, progressSink(request))
 			if compact && err == nil {
 				return compactSearch(output), output, nil
 			}
