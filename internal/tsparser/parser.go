@@ -21,7 +21,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 )
 
-const parserVersion = "2"
+const parserVersion = project.ScriptParserVersion
 
 type Request struct {
 	Root       string
@@ -191,6 +191,7 @@ func (p *Parser) Parse(ctx context.Context, req Request) (Result, error) {
 		}
 		out.indexed.Warnings = append(out.indexed.Warnings, file.warnings...)
 		bindings, imports, edgeWarnings := extractModuleEdges(file, resolver, identity, out, req, hashes)
+		identity.nextRoutes(file, out, req, hashes)
 		warnings = append(warnings, edgeWarnings...)
 		for _, warning := range edgeWarnings {
 			out.indexed.Warnings = append(out.indexed.Warnings, warning)
@@ -396,6 +397,13 @@ func declarationsFromNode(file *syntaxFile, node *tree_sitter.Node, exported, de
 				continue
 			}
 			value := declarator.ChildByFieldName("value")
+			if exported && value != nil && value.Kind() == "call_expression" {
+				name := fieldText(declarator, "name", file.source)
+				if _, methods := nextPath(file); methods && nextMethod(name) {
+					// The exported binding is known, not the wrapper's runtime target.
+					result = append(result, newDeclaration(file, declarator, value, name, "handler", "", true, false, false))
+				}
+			}
 			if value == nil || value.Kind() != "arrow_function" && value.Kind() != "function_expression" && value.Kind() != "generator_function" {
 				continue
 			}
@@ -787,6 +795,16 @@ func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourc
 	var visit func(*tree_sitter.Node)
 	visit = func(node *tree_sitter.Node) {
 		if node.Id() != rootID && isCallableBoundary(node.Kind()) {
+			// Attribute fetches in inline callbacks to their enclosing declaration.
+			// Keep ordinary call resolution within its original lexical boundary.
+			if node.Parent().Kind() == "arguments" {
+				walkNamed(node, func(child *tree_sitter.Node) bool {
+					if child.Kind() == "call_expression" {
+						out.handleFetch(file, root, child, sourceID, bindings, req, hashes)
+					}
+					return true
+				})
+			}
 			return
 		}
 		if node.Kind() == "class_declaration" || node.Kind() == "abstract_class_declaration" {
@@ -796,7 +814,7 @@ func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourc
 		}
 		if node.Kind() == "call_expression" {
 			function := node.ChildByFieldName("function")
-			if function != nil && function.Utf8Text(file.source) != "require" && function.Kind() != "import" {
+			if function != nil && function.Utf8Text(file.source) != "require" && function.Kind() != "import" && !out.handleFetch(file, root, node, sourceID, bindings, req, hashes) {
 				lexical := function.Utf8Text(file.source)
 				target, resolution := "", "unresolved"
 				if !shadowedCallableName(root, rootID, function, file.source, bindings) {
@@ -825,7 +843,7 @@ func shadowedCallableName(root *tree_sitter.Node, rootID uintptr, function *tree
 	name := function.Utf8Text(source)
 	for node := function; node != nil; node = node.Parent() {
 		if isCallableBoundary(node.Kind()) || node.Kind() == "class_declaration" {
-			if bindingContains(firstDescendant(node, "formal_parameters"), name, source) {
+			if bindingContains(node.ChildByFieldName("parameter"), name, source) || bindingContains(node.ChildByFieldName("parameters"), name, source) {
 				return true
 			}
 			if hoistedBindingContains(node, name, source) {

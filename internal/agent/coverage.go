@@ -21,7 +21,9 @@ func roleFor(c core.Candidate, source string) string {
 	switch {
 	case c.Type == "route":
 		return "registration"
-	case c.Language == "python" && c.Relation == "registers" && c.Direction == "downstream":
+	case c.Relation == "fetches" && c.Direction == "upstream":
+		return "caller"
+	case c.Relation == "registers" && c.Direction == "downstream":
 		return "handler"
 	case c.Language == "python" && c.Type == "method" && strings.HasPrefix(name, "test_"):
 		return "test"

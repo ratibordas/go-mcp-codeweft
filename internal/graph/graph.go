@@ -24,6 +24,7 @@ type Match struct {
 }
 
 type Graph struct {
+	routes      nextRoutes
 	unitsByID   map[string]core.CodeUnit
 	idsByPath   map[string][]string
 	idsByName   map[string][]string
@@ -51,6 +52,9 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	}
 	for _, id := range sortedMapKeys(g.unitsByID) {
 		unit := g.unitsByID[id]
+		if unit.Kind == "route" && (unit.Language == "javascript" || unit.Language == "typescript") {
+			g.routes.add(unit.QualifiedName, id)
+		}
 		if unit.Path != "" {
 			g.idsByPath[unit.Path] = append(g.idsByPath[unit.Path], unit.ID)
 		}
@@ -72,6 +76,10 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	}
 	seen := map[string]bool{}
 	for _, edge := range sortedEdges(edges) {
+		if edge.Relation == "fetches" {
+			edge.TargetID = g.routes.match(edge.TargetID)
+			edge.Resolution = "local"
+		}
 		if edge.SourceID == "" || edge.TargetID == "" {
 			continue
 		}
@@ -253,6 +261,9 @@ func (g *Graph) resolve(value string) (string, string) {
 		return ids[0], ""
 	} else if len(ids) > 1 {
 		return "", fmt.Sprintf("ambiguous symbol %q: %s", value, strings.Join(ids, ", "))
+	}
+	if id := g.routes.match(value); id != "" {
+		return id, ""
 	}
 	return "", fmt.Sprintf("graph origin %q not found", value)
 }

@@ -26,7 +26,7 @@
 ## 5. Python and Next.js
 
 - [x] 5.1 Trace Python packages, aliases, Django includes and FastAPI decorators. Check unresolved dynamics and reverse invalidation.
-- [ ] 5.2 Trace App and Pages routes, HTTP methods, dynamic segments, aliases and callers. Check generated-output exclusions and JS/TS regressions.
+- [x] 5.2 Trace App and Pages routes, HTTP methods, dynamic segments, aliases and callers. Check generated-output exclusions and JS/TS regressions.
 - [ ] 5.3 Validate each language independently on an authorized read-only real project. Keep private evidence local.
 
 ## 6. Evidence-backed specs and single-project acceptance

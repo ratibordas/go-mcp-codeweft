@@ -9,6 +9,15 @@ import (
 )
 
 const ParserVersion = "2"
+const ScriptParserVersion = "3"
+
+// Upgrade only affected languages on an existing manifest.
+func (f File) ParserVersion() string {
+	if f.Kind == "code" && (f.Language == "javascript" || f.Language == "typescript") {
+		return ScriptParserVersion
+	}
+	return ParserVersion
+}
 
 type ChangePlan struct {
 	Changed    []File
@@ -80,7 +89,7 @@ func PlanWithInput(ctx context.Context, root string, input PlanInput) (ChangePla
 				plan.Warnings = append(plan.Warnings, file.Path+": "+err.Error())
 				continue
 			}
-			if !exists || file.Hash != old.Hash || old.ParserVersion != ParserVersion {
+			if !exists || file.Hash != old.Hash || old.ParserVersion != file.ParserVersion() {
 				plan.Changed = append(plan.Changed, file)
 			}
 		}
@@ -127,7 +136,7 @@ func discoverMetaWalk(ctx context.Context, root string, index config.Index) ([]F
 }
 
 func changed(meta File, old core.FileState) bool {
-	return meta.Size != old.Size || meta.MTimeNS != old.MTimeNS || old.ParserVersion != ParserVersion
+	return meta.Size != old.Size || meta.MTimeNS != old.MTimeNS || old.ParserVersion != meta.ParserVersion()
 }
 
 func fileHashFromRoot(root, path string) (string, error) {

@@ -1469,7 +1469,7 @@ func fillMissing(outputs map[string]core.IndexedFile, inputs map[string]captured
 
 func fileState(projectID string, file project.File, generation uint64) core.FileState {
 	return core.FileState{ProjectID: projectID, Path: file.Path, Kind: file.Kind, Language: file.Language, Extension: file.Extension,
-		Size: file.Size, MTimeNS: file.MTimeNS, Hash: file.Hash, ParserVersion: project.ParserVersion, Generation: generation}
+		Size: file.Size, MTimeNS: file.MTimeNS, Hash: file.Hash, ParserVersion: file.ParserVersion(), Generation: generation}
 }
 
 func projectFile(file core.FileState) project.File {

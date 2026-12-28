@@ -8,23 +8,18 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
-func TestPythonDirectSearch(t *testing.T) {
+func directStoreClient(t *testing.T, root string) *mcp.ClientSession {
+	t.Helper()
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
 	if dsn == "" {
 		t.Skip("CODEWEFT_TEST_CLICKHOUSE_DSN is not set")
 	}
-	root := t.TempDir()
-	pythonFiles(t, root, map[string]string{
-		"main.py":     "from fastapi import FastAPI\nfrom routes import router\napp=FastAPI()\napp.include_router(router)\n",
-		"routes.py":   "from fastapi import APIRouter\nfrom services import save\nrouter=APIRouter(prefix='/orders')\n@router.get('/{key}')\ndef read(key): pass\n@router.put('/{key}')\ndef update(key): return save(key)\n",
-		"services.py": "def save(key): pass\n",
-		"plugins.py":  "def dispatch(name): return __import__(name)\n",
-	})
 	cfg, err := config.Load([]string{"--project", root}, func(key string) (string, bool) {
 		v, ok := map[string]string{"CODEWEFT_MODE": "direct", "CODEWEFT_CLICKHOUSE_DSN": dsn}[key]
 		return v, ok
@@ -36,11 +31,23 @@ func TestPythonDirectSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer application.Close()
-	defer application.Purge(context.Background())
+	t.Cleanup(func() { application.Close() })
+	t.Cleanup(func() { application.Purge(context.Background()) })
 	server, client := connectTestServer(t, application.Agent, nil)
-	defer server.Close()
-	defer client.Close()
+	t.Cleanup(func() { server.Close() })
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func TestPythonDirectSearch(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"main.py":     "from fastapi import FastAPI\nfrom routes import router\napp=FastAPI()\napp.include_router(router)\n",
+		"routes.py":   "from fastapi import APIRouter\nfrom services import save\nrouter=APIRouter(prefix='/orders')\n@router.get('/{key}')\ndef read(key): pass\n@router.put('/{key}')\ndef update(key): return save(key)\n",
+		"services.py": "def save(key): pass\n",
+		"plugins.py":  "def dispatch(name): return __import__(name)\n",
+	})
+	client := directStoreClient(t, root)
 	var result core.ContextResult
 	callTool(t, client, "search_context", map[string]any{"question": "Where is the PUT /orders/{key} route?", "intent": "change"}, &result)
 	for symbol, role := range map[string]string{"PUT /orders/{key}": "registration", "routes.update": "handler", "services.save": "service"} {
