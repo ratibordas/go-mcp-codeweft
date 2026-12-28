@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/plaintext"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 	"github.com/ratibordas/go-mcp-codeweft/internal/pyparser"
+	"github.com/ratibordas/go-mcp-codeweft/internal/scipindex"
 	storepkg "github.com/ratibordas/go-mcp-codeweft/internal/store"
 	"github.com/ratibordas/go-mcp-codeweft/internal/tsparser"
 )
@@ -76,6 +78,7 @@ type Store interface {
 }
 
 type Config struct {
+	SCIP              *scipindex.Index
 	BoundedEmbeddings bool
 	TextOnly          bool
 	ProjectID         string
@@ -678,7 +681,7 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	activeMetadata := metadataFromActive(newManifest, units, edges)
 	surfaces := nextSurfaces(priorSurfaces, newManifest, inputs, outputs)
 	// Build the immutable replacement while readers can still use the last snapshot.
-	nextGraph, nextPython := graph.New(units, edges), pyparser.Active(units, edges)
+	nextGraph, nextPython := i.graphFor(newManifest, units, edges), pyparser.Active(units, edges)
 	nextManifest := cloneManifest(newManifest)
 	i.mu.Lock()
 	i.manifest, i.graph, i.python = nextManifest, nextGraph, nextPython
@@ -709,6 +712,13 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	return result, nil
 }
 
+func (i *Indexer) graphFor(active map[string]core.FileState, units []core.CodeUnit, edges []core.CodeEdge) *graph.Graph {
+	if overlay := i.cfg.SCIP.Edges(active, units); len(overlay) > 0 {
+		edges = slices.Concat(edges, overlay)
+	}
+	return graph.New(units, edges)
+}
+
 func (i *Indexer) loadState(ctx context.Context) error {
 	i.mu.Lock()
 	if i.loaded {
@@ -735,7 +745,7 @@ func (i *Indexer) loadState(ctx context.Context) error {
 			return err
 		}
 	}
-	nextGraph, nextPython := graph.New(units, edges), pyparser.Active(units, edges)
+	nextGraph, nextPython := i.graphFor(manifest, units, edges), pyparser.Active(units, edges)
 	metadata := metadataFromActive(manifest, units, edges)
 	nextManifest := cloneManifest(manifest)
 	status := runStatus(run, manifest)

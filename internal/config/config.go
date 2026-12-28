@@ -15,6 +15,7 @@ import (
 )
 
 type Config struct {
+	SCIPPath           string       `yaml:"-"`
 	DisablePageRank    bool         `yaml:"-"`
 	CodeVectors        *CodeVectors `yaml:"-"`
 	CompatibleChat     *chat.OpenAI `yaml:"-"`
@@ -102,6 +103,10 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	applyEnvironment(&cfg, lookup)
+	cfg.SCIPPath, _ = lookup("CODEWEFT_SCIP")
+	if cfg.SCIPPath != "" && !filepath.IsAbs(cfg.SCIPPath) {
+		return Config{}, errors.New("CODEWEFT_SCIP requires an absolute path")
+	}
 	if value, ok := lookup("CODEWEFT_PAGERANK"); ok {
 		enabled, err := strconv.ParseBool(value)
 		if err != nil {

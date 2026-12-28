@@ -16,6 +16,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
+	"github.com/ratibordas/go-mcp-codeweft/internal/scipindex"
 	"github.com/ratibordas/go-mcp-codeweft/internal/store"
 )
 
@@ -42,6 +43,10 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	overlay, err := scipindex.Load(cfg.SCIPPath)
+	if err != nil {
+		return nil, fmt.Errorf("load SCIP: %w", err)
+	}
 	database, err := store.New(dsn)
 	if err != nil {
 		return nil, err
@@ -65,6 +70,7 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		code = &indexer.CodeVectors{Profile: *cfg.CodeVectors, Store: database, Embedder: models.WithEncoder(*cfg.CodeVectors)}
 	}
 	idx := indexer.New(indexer.Config{
+		SCIP:              overlay,
 		BoundedEmbeddings: cfg.Mode == "rerank",
 		CodeVectors:       code,
 		ProjectID:         projectID, Root: cfg.ProjectRoot, Index: cfg.Index,

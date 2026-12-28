@@ -41,7 +41,7 @@ var validID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
 // Opening stores and refreshing are deferred until after selection.
 func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace, error) {
 	var spec struct {
-		Repositories []struct{ ID, Root string }
+		Repositories []struct{ ID, Root, SCIP string }
 		Contracts    []contract
 	}
 	f, err := os.Open(path)
@@ -87,6 +87,10 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 		if err != nil {
 			return nil, err
 		}
+		if cfg.SCIPPath != "" || entry.SCIP != "" && !filepath.IsAbs(entry.SCIP) {
+			return nil, errors.New("workspace SCIP must be an absolute path per repository")
+		}
+		cfg.SCIPPath = entry.SCIP
 		ws.projects[entry.ID] = &repository{id: entry.ID, cfg: cfg, dir: info, gate: make(chan struct{}, 1)}
 	}
 	if len(spec.Contracts) > 128 {

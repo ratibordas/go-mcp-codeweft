@@ -17,6 +17,8 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
+	"github.com/scip-code/scip/bindings/go/scip"
+	"google.golang.org/protobuf/proto"
 )
 
 func workspaceClient(t *testing.T, roots map[string]string, contracts ...map[string]string) *mcp.ClientSession {
@@ -24,6 +26,10 @@ func workspaceClient(t *testing.T, roots map[string]string, contracts ...map[str
 }
 
 func connectWorkspace(t *testing.T, roots map[string]string, options *mcp.ClientOptions, contracts ...map[string]string) *mcp.ClientSession {
+	return connectIndexedWorkspace(t, roots, options, nil, contracts...)
+}
+
+func connectIndexedWorkspace(t *testing.T, roots map[string]string, options *mcp.ClientOptions, overlays map[string]string, contracts ...map[string]string) *mcp.ClientSession {
 	t.Helper()
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
 	if dsn == "" {
@@ -31,7 +37,11 @@ func connectWorkspace(t *testing.T, roots map[string]string, options *mcp.Client
 	}
 	var repos []map[string]string
 	for id, root := range roots {
-		repos = append(repos, map[string]string{"id": id, "root": root})
+		repo := map[string]string{"id": id, "root": root}
+		if overlays[id] != "" {
+			repo["scip"] = overlays[id]
+		}
+		repos = append(repos, repo)
 	}
 	raw, err := json.Marshal(map[string]any{"repositories": repos, "contracts": contracts})
 	if err != nil {
@@ -69,6 +79,42 @@ func expectRefusal(t *testing.T, client *mcp.ClientSession, name string, args ma
 	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err == nil && !result.IsError {
 		t.Errorf("accepted %s %+v", name, args)
+	}
+}
+
+func TestWorkspaceSCIP(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{"a.ts": "export function readValue(){return 1}\n", "b.ts": "import {readValue} from './a';\nexport function pass(){return readValue}\n"}
+	sourceFiles(t, root, files)
+	const sym = "scip-typescript npm client 1.0.0 a/readValue()."
+	data, err := proto.Marshal(&scip.Index{Documents: []*scip.Document{
+		{RelativePath: "a.ts", Text: files["a.ts"], Occurrences: []*scip.Occurrence{{Range: []int32{0, 16, 25}, Symbol: sym, SymbolRoles: 1}}},
+		{RelativePath: "b.ts", Text: files["b.ts"], Occurrences: []*scip.Occurrence{{Range: []int32{1, 30, 39}, Symbol: sym}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "index.scip")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := connectIndexedWorkspace(t, map[string]string{"web": root}, nil, map[string]string{"web": path})
+	query := func() bool {
+		var out core.ImpactResult
+		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"web"}, "origin_repository_id": "web", "symbol": "readValue", "direction": "upstream", "depth": 1}, &out)
+		for _, m := range out.Matches {
+			if m.Resolution == "scip" && m.Relation == "references" && m.Path == "b.ts" && m.CallLine == 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if !query() {
+		t.Fatal("reference missing")
+	}
+	sourceFiles(t, root, map[string]string{"b.ts": "export function pass(){return 42}\n"})
+	if query() {
+		t.Fatal("stale reference")
 	}
 }
 
