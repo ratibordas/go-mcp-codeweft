@@ -6,12 +6,15 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
+	"github.com/ratibordas/go-mcp-codeweft/internal/benchmark"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/spec"
 )
 
 func directStoreClient(t *testing.T, root string) *mcp.ClientSession {
@@ -49,7 +52,7 @@ func TestPythonDirectSearch(t *testing.T) {
 	})
 	client := directStoreClient(t, root)
 	var result core.ContextResult
-	callTool(t, client, "search_context", map[string]any{"question": "Where is the PUT /orders/{key} route?", "intent": "change"}, &result)
+	callTool(t, client, "search_context", map[string]any{"question": "Where is the PUT /orders/{key} route?", "intent": "change", "include_hashes": true}, &result)
 	for symbol, role := range map[string]string{"PUT /orders/{key}": "registration", "routes.update": "handler", "services.save": "service"} {
 		if !slices.ContainsFunc(result.Evidence, func(e core.Evidence) bool {
 			return e.Symbol == symbol && e.Role == role && (role != "registration" || e.Path == "main.py")
@@ -62,6 +65,22 @@ func TestPythonDirectSearch(t *testing.T) {
 	}
 	if !slices.ContainsFunc(result.Gaps, func(g core.Gap) bool { return g.Role == "test" && g.Reason == "missing" }) {
 		t.Errorf("missing test gap %+v", result)
+	}
+	manifest := map[string]core.FileState{}
+	for _, e := range result.Evidence {
+		manifest[e.Path] = core.FileState{Hash: e.FileHash}
+	}
+	for _, valid := range []bool{true, false} {
+		review, err := spec.Render(config.Config{ProjectRoot: root}, "# Proposal", result, false)
+		score := benchmark.Evaluate(root, benchmark.Query{}, result, manifest)
+		if err != nil || score.Passed != valid || strings.Contains(review, "Stale or unverified") == valid {
+			t.Errorf("want valid=%v score=%+v review=%s err=%v", valid, score, review, err)
+		}
+		for i, e := range result.Evidence {
+			if e.Role == "registration" {
+				result.Evidence[i].Symbol = "DELETE /orders/{key}"
+			}
+		}
 	}
 	result = core.ContextResult{}
 	callTool(t, client, "search_context", map[string]any{"question": "dispatch", "intent": "change"}, &result)

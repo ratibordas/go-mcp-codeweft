@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
+	"github.com/ratibordas/go-mcp-codeweft/internal/citations"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
@@ -70,15 +71,21 @@ func Render(cfg config.Config, proposal string, result core.ContextResult, manua
 	code := false
 	files := map[string]source{}
 	remaining := int64(32 << 20)
-	for _, e := range result.Evidence {
-		ref := fmt.Sprintf("%s:%d-%d", e.Path, e.StartLine, e.EndLine)
+	verified := citations.Check(result.Evidence, func(e core.Evidence) []string {
 		file, ok := files[e.Path]
 		if !ok {
 			file = readSource(root, cfg, e.Path, &remaining)
 			files[e.Path] = file
 		}
 		checkHash := !manual || e.FileHash != ""
-		if slices.Contains(result.Freshness.Pending, e.Path) || checkHash && e.FileHash != file.hash || !e.MatchesRange(file.lines) {
+		if slices.Contains(result.Freshness.Pending, e.Path) || checkHash && e.FileHash != file.hash {
+			return nil
+		}
+		return file.lines
+	})
+	for i, e := range result.Evidence {
+		ref := fmt.Sprintf("%s:%d-%d", e.Path, e.StartLine, e.EndLine)
+		if !verified[i] {
 			fmt.Fprintf(&b, "- Stale or unverified %s %s. Recheck any dependent decision.\n", inline(e.Symbol+e.Heading), inline(ref))
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/citations"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
@@ -38,7 +39,7 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 	seen := map[string]bool{}
 	files := map[string][]string{}
 	var valid []core.Evidence
-	for _, e := range result.Evidence {
+	verified := citations.Check(result.Evidence, func(e core.Evidence) []string {
 		lines, ok := files[e.Path]
 		if !ok {
 			file := manifest[e.Path]
@@ -51,7 +52,13 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 			}
 			files[e.Path] = lines
 		}
-		if e.FileHash != "" && e.FileHash != manifest[e.Path].Hash || !e.MatchesRange(lines) {
+		if e.FileHash != "" && e.FileHash != manifest[e.Path].Hash {
+			return nil
+		}
+		return lines
+	})
+	for i, e := range result.Evidence {
+		if !verified[i] {
 			score.Stale++
 			continue
 		}
