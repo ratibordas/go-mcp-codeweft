@@ -321,6 +321,7 @@ func (s *Service) VerifyLocations(ctx context.Context, id string, generation uin
 		}
 		seen[key] = true
 		c := compactCandidate(item)
+		c.FileHash = item.FileHash
 		c.RepositoryID, c.Generation = id, generation
 		locations = append(locations, c)
 	}

@@ -38,6 +38,9 @@ func runTo(ctx context.Context, args []string, stdout io.Writer) error {
 		return nil
 	}
 	command := args[0]
+	if command == "snapshot" {
+		return snapshotCommand(ctx, args[1:], stdout)
+	}
 	if command == "compare" {
 		if len(args) != 3 || args[1] != "--pairs" {
 			return errors.New("compare requires --pairs FILE")

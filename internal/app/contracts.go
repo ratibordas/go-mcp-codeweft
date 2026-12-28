@@ -26,6 +26,10 @@ func workspaceTokens(requested int) int {
 }
 
 func (ws *Workspace) Impact(ctx context.Context, ids []string, origin string, req core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
+	return ws.impact(ctx, ids, origin, req, sink, false)
+}
+
+func (ws *Workspace) impact(ctx context.Context, ids []string, origin string, req core.ImpactRequest, sink core.ProgressSink, hashes bool) (core.ImpactResult, error) {
 	start := time.Now()
 	projects, err := ws.selectProjects(ids)
 	if err != nil {
@@ -107,6 +111,11 @@ func (ws *Workspace) Impact(ctx context.Context, ids []string, origin string, re
 			}
 			state.State = "pending"
 			continue
+		}
+		if !hashes {
+			for j := range locations {
+				locations[j].FileHash = ""
+			}
 		}
 		if i == source {
 			out.Origin, nearby = locations[0], locations[1:]
