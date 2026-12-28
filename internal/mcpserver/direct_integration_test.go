@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
@@ -59,11 +60,16 @@ func TestOfflineChangeCoverage(t *testing.T) {
 			callTool(t, client, "refresh_index", map[string]any{"mode": "full"}, &sync)
 			for _, question := range []string{q.Question, "Проследи изменение " + q.ExpectedSymbols[0] + " до " + q.ExpectedSymbols[1] + ", включая интерфейсы и тесты."} {
 				var result core.ContextResult
-				callTool(t, client, "search_context", map[string]any{"intent": "change", "question": question, "max_tokens": q.MaxTokens}, &result)
+				args := map[string]any{"intent": "change", "question": question, "max_tokens": q.MaxTokens}
+				callTool(t, client, "search_context", args, &result)
 				if score := benchmark.Evaluate(root, q, result, application.Index.Manifest()); !score.Passed || len(result.Gaps) > 0 {
 					t.Fatalf("%+v %+v", score, result)
 				}
+				text := compareText(t, &fakeServices{contextResult: result}, "search_context", args)
 				for _, r := range q.ExpectedRoles {
+					if !strings.Contains(text, " "+r.Symbol+" role="+r.Role+"\n") && !strings.Contains(text, " "+r.Symbol+" role="+r.Role+" ") {
+						t.Errorf("missing compact role %+v in %s", r, text)
+					}
 					if !slices.ContainsFunc(result.Evidence, func(e core.Evidence) bool { return e.Path == r.Path && e.Symbol == r.Symbol && e.Role == r.Role }) {
 						t.Errorf("missing role %+v in %+v", r, result.Evidence)
 					}

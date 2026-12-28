@@ -30,6 +30,14 @@ Set `CODEWEFT_MODE=direct` in the server process environment to run all four too
 
 For change coverage, call `search_context` with a concrete identifier or route in the question and `"intent":"change"`. Use `"intent":"lookup"` for ordinary search. Omitting intent allows simple English and Russian change terms to trigger coverage. Codeweft checks the current bytes and index hash for each location. Role labels use static patterns. Check `gaps` for missing, pending, uncertain or truncated roles and `freshness.pending` for excluded files. The estimated token budget covers the summary, locations and gaps. Timing, freshness and protocol overhead count separately toward actual client usage.
 
+### Compact MCP text
+
+Set `CODEWEFT_COMPACT=true` in the server environment before startup to get one line per location in the text of successful `search_context` and `impact_analysis` results. For example, `C1 api.go:9-12 delivery.ConfirmHandler role=handler` identifies a cited range. Single lines use `path:line`. Paths containing spaces or colons are quoted. The text keeps Markdown quotes, graph direction and resolution, coverage gaps, warnings, freshness and the existing evidence budget.
+
+The typed `structuredContent` still carries every field, including timings. Clients that parse JSON from text should leave the option unset. Unset it and restart to restore the default JSON text.
+
+In one offline SDK replay of the English [delivery question](testdata/benchmark/delivery.json), text shrank from 2,544 to 870 bytes and the serialized MCP result from 5,632 to 3,497 bytes. Both formats used identical evidence with all 12 required roles. Client token usage depends on what the host forwards. Run `go test -tags integration ./internal/mcpserver -run TestOfflineChangeCoverage -v` with `CODEWEFT_TEST_CLICKHOUSE_DSN` pointing at a disposable database to compare both formats on three fixtures.
+
 ## Optional code vectors
 
 In direct or rerank mode, set `CODEWEFT_CODE_VECTORS=ollama` and `CODEWEFT_CODE_REVISION` to the immutable revision of your installed encoder. Update the revision whenever the encoder changes. `CODEWEFT_CODE_MODEL` defaults to `qwen3-embedding:0.6b` and `CODEWEFT_CODE_DIMENSIONS` to 1024. This sends queries and up to the first 4,096 bytes of each indexed declaration to the configured Ollama service. A non-loopback endpoint requires explicit `CODEWEFT_OLLAMA_TRUSTED=true`. Enable it only for a service authorized to receive the source. Document embeddings remain independent.

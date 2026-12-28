@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
@@ -44,12 +45,16 @@ type refreshInput struct {
 type statusInput struct{}
 
 func registerTools(server *mcp.Server, services Services) {
+	compact := os.Getenv("CODEWEFT_COMPACT") == "true"
 	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Ask the local repository agent for compact current context with exact cited locations."},
 		func(ctx context.Context, request *mcp.CallToolRequest, input searchInput) (*mcp.CallToolResult, core.ContextResult, error) {
 			if services.Commands == nil {
 				return nil, core.ContextResult{}, errors.New("model command service is unavailable")
 			}
 			output, err := services.Commands.SearchContext(ctx, core.SearchRequest{Intent: input.Intent, Question: input.Question, Paths: input.Paths, MaxTokens: input.MaxTokens}, progressSink(request))
+			if compact && err == nil {
+				return compactSearch(output), output, nil
+			}
 			return nil, output, err
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Ask the local repository agent to investigate upstream or downstream code impact."},
@@ -67,6 +72,9 @@ func registerTools(server *mcp.Server, services Services) {
 				return nil, core.ImpactResult{}, errors.New("graph depth must be 1 or 2")
 			}
 			output, err := services.Commands.Impact(ctx, core.ImpactRequest{Symbol: input.Symbol, Path: input.Path, Direction: input.Direction, Depth: input.Depth, MaxTokens: input.MaxTokens}, progressSink(request))
+			if compact && err == nil {
+				return compactImpact(output), output, nil
+			}
 			return nil, output, err
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "refresh_index", Description: "Ask the local repository agent to control and verify an index refresh."},
