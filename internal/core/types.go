@@ -72,6 +72,10 @@ type Candidate struct {
 	Content      string  `json:"content,omitempty"`
 }
 
+func (c Candidate) Exact() bool {
+	return c.Match == "exact_symbol" || c.Match == "exact_path"
+}
+
 type SearchRequest struct {
 	IncludeHashes bool     `json:"include_hashes,omitempty"`
 	Intent        string   `json:"intent,omitempty"`

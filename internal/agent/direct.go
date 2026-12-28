@@ -383,5 +383,15 @@ func (s *Service) refine(ctx context.Context, req core.SearchRequest, raw core.R
 			ranked = append(ranked, c)
 		}
 	}
+	// A model can omit an exact match or rank it below the budget cutoff.
+	slices.SortStableFunc(ranked, func(a, b core.Candidate) int {
+		if a.Exact() == b.Exact() {
+			return 0
+		}
+		if a.Exact() {
+			return -1
+		}
+		return 1
+	})
 	return ranked, timing, "", nil
 }

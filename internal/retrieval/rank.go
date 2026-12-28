@@ -123,9 +123,8 @@ func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
 		result = append(result, candidate)
 	}
 	sort.SliceStable(result, func(i, j int) bool {
-		exact := func(c core.Candidate) bool { return c.Match == "exact_path" || c.Match == "exact_symbol" }
-		if exact(result[i]) != exact(result[j]) {
-			return exact(result[i])
+		if result[i].Exact() != result[j].Exact() {
+			return result[i].Exact()
 		}
 		if result[i].Score != result[j].Score {
 			return result[i].Score > result[j].Score

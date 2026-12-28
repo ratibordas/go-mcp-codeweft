@@ -84,13 +84,19 @@ func budgetChange(result core.ContextResult, requested int, unverified map[strin
 		}
 	}
 	result.Evidence = append(first, other...)
+	roles := changeRoles
+	for _, role := range []string{"caller", "test_setup"} {
+		if seen[role] || unverified[role] != "" {
+			roles = append(roles, role)
+		}
+	}
 	for {
 		result.Gaps = nil
 		kept := map[string]bool{}
 		for _, e := range result.Evidence {
 			kept[e.Role] = true
 		}
-		for _, role := range changeRoles {
+		for _, role := range roles {
 			if kept[role] {
 				continue
 			}

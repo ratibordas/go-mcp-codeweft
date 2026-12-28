@@ -18,6 +18,21 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
 
+func TestOptionalRoleLossIsExplained(t *testing.T) {
+	for _, role := range []string{"caller", "test_setup"} {
+		got := budgetChange(core.ContextResult{Evidence: []core.Evidence{{Role: role, Path: strings.Repeat("x", 1100)}}}, 256, nil)
+		found := false
+		for _, g := range got.Gaps {
+			if g.Role == role && g.Reason == "truncated" {
+				found = true
+			}
+		}
+		if !found || got.Budget.Used > 256 {
+			t.Fatalf("%+v", got)
+		}
+	}
+}
+
 func TestPublicationChecksGenerationAndMountedRouteFiles(t *testing.T) {
 	root := t.TempDir()
 	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{}}

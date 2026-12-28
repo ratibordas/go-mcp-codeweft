@@ -229,6 +229,24 @@ func (fn refineFunc) Refine(ctx context.Context, q string, c []core.Candidate) (
 	return fn(ctx, q, c)
 }
 
+func TestRefinementRetainsOmittedExactMatchFirst(t *testing.T) {
+	f := fixture(t)
+	f.add(t, "a.go", "function", "Action", "func Action() {}")
+	f.add(t, "b.go", "function", "ActionTwo", "func ActionTwo() {}")
+	client := f.connect(t, agent.Config{Refiner: refineFunc(func(ctx context.Context, q string, items []core.Candidate) ([]core.Candidate, core.Timing, error) {
+		if len(items) != 2 {
+			t.Errorf("items %+v", items)
+			return nil, core.Timing{}, nil
+		}
+		return items[1:], core.Timing{ModelTurns: 1}, nil
+	})})
+	var result core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"question": "Action"}, &result)
+	if len(result.Evidence) != 2 || result.Evidence[0].Symbol != "Action" || result.Timing.ModelTurns != 1 {
+		t.Fatalf("%+v", result)
+	}
+}
+
 func TestDirectRefinementCannotExpandScopeOrReturnChangedRanges(t *testing.T) {
 	f := fixture(t)
 	f.add(t, "src/A.go", "function", "Action", "func Action() {}")
