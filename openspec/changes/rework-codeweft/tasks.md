@@ -64,6 +64,6 @@
 ## 11. Automatic spec context
 
 - [x] 11.1 Select bounded, diverse graph origins without test helpers.
-- [ ] 11.2 Traverse, verify and budget a shared set of evidence before checking completeness.
+- [x] 11.2 Traverse, verify and budget a shared set of evidence before checking completeness.
 - [ ] 11.3 Exercise a single workspace MCP call and document the client workflow.
 - [ ] 11.4 Compare autonomous drafts on the frozen private task without a local model.
