@@ -71,6 +71,29 @@ func TestVectorRetriesDoNotCrowdOutUniqueResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCandidateIDs(t, got, "first", "other")
+	// Several encoders and dimensions can share a MergeTree block. ClickHouse
+	// may evaluate distance before it filters rows by the selected profile.
+	large := cfg
+	large.Dimensions = 512
+	large.Revision = "large"
+	wide := units[1]
+	wide.Embedding = make([]float32, large.Dimensions)
+	wide.Embedding[0] = 1
+	if err := s.WriteCodeVectors(ctx, p, large, []CodeVector{wide}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		got, err = s.SearchCodeVectors(ctx, p, cfg, units[0].Embedding, nil, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCandidateIDs(t, got, "first", "other")
+		got, err = s.SearchCodeVectors(ctx, p, large, wide.Embedding, nil, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCandidateIDs(t, got, "other")
+	}
 }
 
 func TestSearchesUseOnlyTheActiveFileHash(t *testing.T) {

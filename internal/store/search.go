@@ -157,7 +157,7 @@ func (s *Store) SearchDocsVector(ctx context.Context, projectID string, vector [
 	pathSQL, pathArgs := pathPredicate("chunks", paths)
 	sql := activeFilesCTE + `
         SELECT chunks.id, chunks.path, chunks.extension, chunks.heading, chunks.start_line, chunks.end_line,
-            chunks.content, chunks.file_hash, cosineDistance(chunks.embedding, ?) AS distance
+            chunks.content, chunks.file_hash, cosineDistance(arrayResize(chunks.embedding, 1024), ?) AS distance
         FROM doc_chunks AS chunks
 		INNER JOIN active_files ON chunks.project_id = active_files.project_id
 			AND chunks.path = active_files.path AND chunks.file_hash = active_files.file_hash
