@@ -47,6 +47,43 @@ func TestSyncEmitsEveryPhaseInOrder(t *testing.T) {
 	}
 }
 
+func TestGoDeltaBodyThenDeclaration(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(root+"/"+name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(root+"/lib", 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("go.mod", "module example.org/app\n\ngo 1.24\n")
+	write("lib/lib.go", "package lib\nfunc Value() int{return 1}\n")
+	write("app.go", "package app\nimport \"example.org/app/lib\"\nfunc Read(){_ = lib.Value()}\n")
+	idx := indexer.New(indexer.Config{Root: root, ProjectID: "test", Store: testutil.NewFakeStore(), TextOnly: true})
+	syncIndex := func(mode indexer.Mode) uint64 {
+		t.Helper()
+		r, err := idx.Sync(t.Context(), mode, nil)
+		if err != nil || len(r.Pending) > 0 || r.Failed > 0 {
+			t.Fatal(r, err)
+		}
+		return idx.Manifest()["app.go"].Generation
+	}
+	before := syncIndex(indexer.Full)
+	if before == 0 {
+		t.Fatal("caller not indexed")
+	}
+	write("lib/lib.go", "package lib\nfunc Value() int{return 12345}\n")
+	if gen := syncIndex(indexer.Delta); gen != before {
+		t.Fatal("body change reindexed importer", gen)
+	}
+	write("lib/lib.go", "package lib\nfunc Value() string{return \"updated\"}\n")
+	if gen := syncIndex(indexer.Delta); gen <= before {
+		t.Fatal("signature change missed importer", gen)
+	}
+}
+
 func TestConcurrentWaitersShareWorkAndCanCancel(t *testing.T) {
 	deps := newDeps(file("a.md", "hello"))
 	deps.planner.block = make(chan struct{})
