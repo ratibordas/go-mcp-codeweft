@@ -101,3 +101,9 @@ Use `codeweft compare --pairs FILE` with a JSON array for one task, candidate mo
 ```
 
 Input includes cached tokens. Count schemas, prompts, serialized returns, retries and follow-up reads once. Supply all three counters per known source. Use explicit zero for unused workers and `null` for unknown primary or worker usage. Missing hosted telemetry suppresses savings. See the [measurement protocol](../../openspec/changes/rework-codeweft/review.md#measurement-protocol) for the release criteria.
+
+### Check retained evidence automatically
+
+A full workspace snapshot combines search and all named decisions in one [coverage check](workspace.md#reading-coverage). Each decision needs evidence in both directions. Missing directions and truncation are keyed by decision name. The selected repositories must be connected through retained parsed contracts starting from the first decision. The check also looks for code and test locations per repository using the combined evidence. Review the separate heuristic role gaps against the actual application.
+
+Add `--require-coverage` to a full snapshot command to return a nonzero exit status after printing incomplete JSON. It works with `--previous` and excludes `--brief` and `--check`. Without this flag, a consistent partial snapshot remains usable. Keep the previous attachment until you review the new one. A legitimate entry point or terminal operation may have no incoming or outgoing edge. Document that limit with local evidence. A short ranked brief is always partial.

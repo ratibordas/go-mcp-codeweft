@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,9 @@ func TestWorkspaceNavigation(t *testing.T) {
 	ids := []string{"client", "server"}
 	var result core.ContextResult
 	callTool(t, client, "search_context", map[string]any{"repository_ids": ids, "question": "target", "max_tokens": 256}, &result)
+	if result.Coverage == nil || result.Budget.Truncated != slices.Contains(result.Coverage.Missing, "search/truncated") {
+		t.Fatal(result.Coverage)
+	}
 	if len(result.Evidence) < 2 || result.Budget.Used > 256 || result.Evidence[0].RepositoryID == result.Evidence[1].RepositoryID {
 		t.Fatalf("coverage %+v", result)
 	}
@@ -235,14 +239,14 @@ func TestWorkspaceScope(t *testing.T) {
 	}
 	var r core.ContextResult
 	callTool(t, client, "search_context", map[string]any{"repository_ids": []string{"a"}, "question": "secret"}, &r)
-	if len(r.Evidence) != 0 || len(r.Repositories) != 1 || r.Repositories[0].RepositoryID != "a" {
+	if r.Coverage == nil || r.Coverage.Status != "incomplete" || len(r.Evidence) != 0 || len(r.Repositories) != 1 || r.Repositories[0].RepositoryID != "a" {
 		t.Fatalf("unselected evidence: %+v", r)
 	}
 	legacy := directStoreClient(t, a)
 	expectRefusal(t, legacy, "search_context", map[string]any{"repository_ids": []string{"b"}, "question": "secret"})
 	var single core.ContextResult
 	callTool(t, legacy, "search_context", map[string]any{"question": "secret"}, &single)
-	if len(single.Evidence) != 0 || len(single.Repositories) != 0 {
+	if single.Coverage != nil || len(single.Evidence) != 0 || len(single.Repositories) != 0 {
 		t.Fatal("legacy discovered sibling")
 	}
 }
@@ -301,6 +305,11 @@ func TestWorkspaceImpact(t *testing.T) {
 	if len(out.Matches) != 1 || out.Origin.RepositoryID != "web" || out.Origin.Generation == 0 || out.Matches[0].RepositoryID != "api" || out.Matches[0].Generation == 0 || out.Matches[0].Symbol != "GET /api/orders" || out.Matches[0].Direction != "downstream" || out.Matches[0].Resolution != "contract" || out.Matches[0].Content != "" {
 		t.Fatalf("downstream %+v", out)
 	}
+	if out.Coverage == nil || !slices.Equal(out.Coverage.Missing, []string{"impact/upstream", "other/contract"}) {
+		t.Fatal(out.Coverage)
+	}
+	args["repository_ids"] = []string{"web", "api"}
+	out = core.ImpactResult{}
 	args["direction"] = "upstream"
 	args["origin_repository_id"] = "api"
 	args["symbol"] = "GET /api/orders"
@@ -308,10 +317,16 @@ func TestWorkspaceImpact(t *testing.T) {
 	if len(out.Matches) != 1 || out.Matches[0].RepositoryID != "web" || out.Matches[0].Symbol != "listOrders" {
 		t.Fatalf("upstream %+v", out)
 	}
+	if out.Coverage == nil || out.Coverage.Status != "covered" {
+		t.Fatal(out.Coverage)
+	}
 	args["repository_ids"] = []string{"api", "other"}
 	callTool(t, client, "impact_analysis", args, &out)
 	if len(out.Matches) != 0 {
 		t.Fatalf("unmapped caller %+v", out)
+	}
+	if !slices.Equal(out.Coverage.Missing, []string{"impact/upstream", "other/contract"}) {
+		t.Fatal(out.Coverage)
 	}
 	args["repository_ids"] = []string{"api", "web"}
 	sourceFiles(t, web, map[string]string{"client.ts": "export function listOrders() {return fetch('/api/orders',{method:'POST'})}\n"})

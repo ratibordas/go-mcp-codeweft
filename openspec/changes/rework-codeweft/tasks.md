@@ -50,4 +50,4 @@
 ## 9. Workspace navigation and review
 
 - [x] 9.1 Verify sibling read paths, duplicate names, origin isolation, and bounded ranking via MCP.
-- [ ] 9.2 Check retained evidence across selected repositories, expose missing verification steps and repeat the blind draft comparison.
+- [x] 9.2 Check retained evidence across selected repositories, expose missing verification steps and repeat the blind draft comparison.

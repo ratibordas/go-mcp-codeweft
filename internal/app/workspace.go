@@ -350,8 +350,10 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 		e := &out.Evidence[i]
 		e.ID = fmt.Sprintf("%s%d", strings.TrimRight(e.ID, "0123456789"), i+1)
 	}
+	out = agent.BudgetContext(out, requested, change, gaps)
+	out.Coverage = checkEvidence(out.Repositories, out.Evidence, change, out.Budget.Truncated, nil, "")
 	out.Timing.Total = time.Since(start)
-	return agent.BudgetContext(out, requested, change, gaps), ctx.Err()
+	return out, ctx.Err()
 }
 
 // Keep the first hit from each selected repository before repeated hits.

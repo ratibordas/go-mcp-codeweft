@@ -213,7 +213,15 @@ type RepositoryState struct {
 	ProjectID    string   `json:"project_id,omitempty"`
 }
 
+// EvidenceCoverage checks structural prerequisites only, never the truth of a claim.
+type EvidenceCoverage struct {
+	Status  string   `json:"status"`
+	Missing []string `json:"missing,omitempty"`
+	Next    string   `json:"next,omitempty"`
+}
+
 type ContextResult struct {
+	Coverage     *EvidenceCoverage `json:"coverage,omitempty"`
 	Repositories []RepositoryState `json:"repositories,omitempty"`
 	ProjectID    string            `json:"project_id,omitempty"`
 	Gaps         []Gap             `json:"gaps,omitempty"`
@@ -226,6 +234,7 @@ type ContextResult struct {
 }
 
 type ImpactResult struct {
+	Coverage     *EvidenceCoverage `json:"coverage,omitempty"`
 	Repositories []RepositoryState `json:"repositories,omitempty"`
 	Freshness    *Freshness        `json:"freshness,omitempty"`
 	Origin       Candidate         `json:"origin"`

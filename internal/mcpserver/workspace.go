@@ -34,7 +34,7 @@ type workspaceRefresh struct {
 }
 
 func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
-	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary. Copy origin_repository_id and exactly one of read_path, path or symbol (path#symbol for collisions). Prefer depth 1. Verify inferred or manual links."},
+	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary. Copy origin_repository_id and exactly one of read_path, path or symbol (path#symbol for collisions). Prefer depth 1. Check coverage.missing locally. Verify inferred or manual links."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceImpact) (*mcp.CallToolResult, core.ImpactResult, error) {
 			if in.ReadPath != "" {
 				if in.Path != "" || in.Symbol != "" {

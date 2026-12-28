@@ -46,3 +46,15 @@ If the server constructs URLs dynamically, an operator can add both `handler` (f
 ## Recovery
 
 Stop workspace clients and let writers drain. Restart with `serve --project /work/server` and the prior environment. Existing per-project indexes remain usable. To remove one index, use the existing confirmed single-project `purge` command for that canonical root after stopping its writers. The workspace has no bulk purge operation.
+
+## Reading coverage
+
+Workspace `search_context` and `impact_analysis` return `coverage.status` after applying the location budget. An `incomplete` response lists `missing` checks and suggests a next step. Coverage is metadata outside the location budget. The checker reads no additional files or database rows and needs no chat provider.
+
+- `ID/freshness` requires a ready generation with no pending files. Recheck index status before retrying.
+- Search requires a current non-test code location per selected repository (`ID/code`). Change intent also requires a test location (`ID/test`). Names and roles identify test candidates. Inspect actual assertions and review the separate role-specific `gaps`.
+- Impact checks each requested direction (`impact/upstream`, `impact/downstream`). A local direct call needs a verified call line. An exact mapped fetch can also satisfy its direction. References, inferred edges, manual links, tests and indirect calls alone cannot prove it.
+- `ID/contract` means that the graph has no retained parsed contract connecting that repository to the origin. Compare client and server definitions locally, especially for dynamic dispatch. Never infer a link from two search hits.
+- `search/truncated` or `impact/truncated` means the budget omitted candidates. Narrow the query or inspect the source.
+
+`covered` refers only to those structural checks for the current response. It cannot establish completeness of a specification, absence of other callers, runtime behavior or relevance to the task. For combined evidence use a [snapshot](spec.md#repeatable-workspace-snapshots).

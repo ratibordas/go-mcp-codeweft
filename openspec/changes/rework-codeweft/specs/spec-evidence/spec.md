@@ -37,3 +37,22 @@ The snapshot command SHALL bind named decisions to verified locations in selecte
 
 - **WHEN** the operator explicitly requests a ranked brief
 - **THEN** only supplied references can be selected, origins remain visible and evidence is checked again before output
+
+### Requirement: Automatic checks on retained workspace evidence
+
+The workspace tools and full snapshots SHALL report missing structural evidence using only retained verified locations, without requiring model access.
+
+#### Scenario: Limited search
+
+- **WHEN** the budget excludes a repository or its only test location in a change search
+- **THEN** the response identifies the omitted coverage by repository and flags truncation
+
+#### Scenario: Disconnected decisions
+
+- **WHEN** a snapshot has only references, manual mappings or disconnected groups of parsed contracts
+- **THEN** unproven directions or missing repository links remain visible and strict mode exits unsuccessfully after emitting the snapshot
+
+#### Scenario: Ordinary partial review
+
+- **WHEN** a consistent snapshot misses an upstream caller
+- **THEN** the ordinary command succeeds and reports the gap by decision name

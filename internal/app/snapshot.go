@@ -28,6 +28,7 @@ type Trace struct {
 	Truncated bool             `json:"truncated"`
 }
 type Snapshot struct {
+	Coverage     *core.EvidenceCoverage `json:"coverage,omitempty"`
 	Question     string                 `json:"question"`
 	Repositories []core.RepositoryState `json:"repositories"`
 	Evidence     []core.Evidence        `json:"evidence"`
@@ -78,6 +79,7 @@ func (ws *Workspace) Snapshot(ctx context.Context, p Plan) (Snapshot, error) {
 		}
 		s.Decisions = append(s.Decisions, Trace{d, r.Origin, r.Matches, r.Budget.Truncated})
 	}
+	s.Coverage = checkEvidence(s.Repositories, s.Evidence, true, s.Truncated, s.Decisions, "both")
 	return s, nil
 }
 

@@ -24,3 +24,5 @@ For each changed behavior record a compact trace in the design or private review
 When MCP cannot run, mark the source as manual and list the remaining MCP checks. Never present a missing hit as proof of absence. Keep mutable line references out of normative decisions. Exclude private identifiers, code, local settings and raw prompts from public issues.
 
 Check every required role against the trace before marking coverage complete. On refresh, replace invalid citations and flag decisions that lost their basis. Preserve human-authored requirements. Validate the change using the project's normal command. A valid document does not establish runtime readiness.
+
+For a workspace, read `coverage.missing` on search and impact. Follow up locally on missing repositories, tests, contract pairs and truncated or unproven directions. Compare every client request with its handler. In a full snapshot, use the combined coverage report and record unresolved checks beside the affected decision. Use `--require-coverage` for an optional strict structural check. Even with `covered`, verify that the cited branches and test assertions support the actual requirement.

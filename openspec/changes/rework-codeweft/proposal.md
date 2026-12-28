@@ -94,3 +94,7 @@ A historical single-task estimate suggested 11–15% lower context after reading
 ## Review follow-up
 
 Make workspace impact usable during planning. Attach selected decision traces to the author's spec and flag changes before implementation. Keep short ranked reading lists optional. Distinguish inferred hooks and reviewed handler mappings from parsed routes. Evaluate latency and correct consumer coverage before changing defaults.
+
+## Workspace review follow-up
+
+Authors need to open evidence in sibling checkouts and identify gaps before attaching a snapshot. Keep scoped paths stable and distinguish missing structural evidence from a claim of semantic completeness.

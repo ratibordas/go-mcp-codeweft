@@ -24,11 +24,12 @@ func snapshotCommand(ctx context.Context, args []string, out io.Writer) error {
 	previous := fs.String("previous", "", "earlier snapshot")
 	brief := fs.Bool("brief", false, "rank verified metadata with the explicitly configured chat provider")
 	check := fs.Bool("check", false, "show resolved roots locally without opening stores")
+	require := fs.Bool("require-coverage", false, "fail after writing the full snapshot if structural evidence is incomplete")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *workspace == "" || *plan == "" || (*check || *brief) && *previous != "" || *check && *brief {
-		return errors.New("snapshot requires --workspace FILE --plan FILE [--check | --brief | --previous FILE]")
+	if fs.NArg() != 0 || *workspace == "" || *plan == "" || (*check || *brief) && (*previous != "" || *require) || *check && *brief {
+		return errors.New("snapshot requires --workspace FILE --plan FILE [--check | --brief | [--previous FILE] [--require-coverage]]")
 	}
 	var p app.Plan
 	if err := loadJSON(*plan, &p); err != nil {
@@ -88,7 +89,13 @@ func snapshotCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return printJSON(out, map[string]any{"repositories": s.Repositories, "anchors": anchors, "selection": selectBrief(ranked), "partial": true, "gaps": s.Gaps, "usage": usage})
 	}
-	return printJSON(out, s)
+	if err := printJSON(out, s); err != nil {
+		return err
+	}
+	if *require && (s.Coverage == nil || s.Coverage.Status != "covered") {
+		return errors.New("incomplete evidence: inspect coverage.missing in the snapshot")
+	}
+	return nil
 }
 
 // Reserve slots for consumers of shared operations before filling by rank.

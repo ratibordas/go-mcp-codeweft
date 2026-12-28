@@ -153,6 +153,8 @@ func (ws *Workspace) impact(ctx context.Context, ids []string, origin string, re
 	if out.Budget.Used > requested {
 		return core.ImpactResult{}, errors.New("impact origin exceeds location budget")
 	}
+	trace := Trace{Decision: Decision{Name: "impact", RepositoryID: origin}, Origin: out.Origin, Related: out.Matches, Truncated: out.Budget.Truncated}
+	out.Coverage = checkEvidence(states, nil, false, false, []Trace{trace}, req.Direction)
 	out.Timing.Total = time.Since(start)
 	return out, ctx.Err()
 }

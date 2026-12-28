@@ -39,6 +39,11 @@ func TestSnapshotRefresh(t *testing.T) {
 	}
 	source := write(filepath.Join(root, "order.ts"), "function applyOrder(){ return 1 }\n")
 	first := runSnapshot()
+	var review bytes.Buffer
+	err := runTo(context.Background(), append(args, "--require-coverage"), &review)
+	if err == nil || review.String() != first || !bytes.Contains(review.Bytes(), []byte("api/test")) || !bytes.Contains(review.Bytes(), []byte("apply/upstream")) {
+		t.Fatalf("expected missing coverage and complete JSON: %s %v", review.String(), err)
+	}
 	if bytes.Contains([]byte(first), []byte(root)) || bytes.Contains([]byte(first), []byte("return 1")) {
 		t.Fatal("leaked raw data")
 	}

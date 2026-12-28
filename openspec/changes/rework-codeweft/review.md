@@ -164,3 +164,9 @@ Before upgrade, drain writers and refresh changed Python and script parsers in d
 ## Workspace navigation
 
 The public MCP integration fixtures exercise sibling aliases, repeated directory names, identical files across repositories, mismatched origins and a 256-token location budget. Non-sibling roots omit read paths. These checks run in direct mode without an inference provider.
+
+## Structural coverage
+
+Verified post-budget checks in public workspace MCP results and the full snapshot CLI. The integration tests cover a valid reverse contract, missing peer, unmapped origin, empty selection results, old single-project behavior, stable refresh and JSON preservation on strict failure. Unit tests exercise stale generations, truncation, test locations, disconnected subgraphs, inferred edges, references and second hops. The checker introduces no SQL, migration, new lock or inference call. Recreate attachments with the active binary when switching versions because strict readers may reject newer JSON fields.
+
+A private replay of 22 calls on the same two source slices retained both repositories in 12 of 12 searches, previously 11. Adding explicit paths reduced retained search locations from 210 to 164. In five blind runs per arm the stronger client found a secondary path in five assisted drafts versus four unassisted. Median coverage was eight of ten in both arms. Total tokens rose while uncached tokens fell. The weaker client often declined unassisted tasks and lost coverage with MCP when both arms received a directory hint. No quality-adjusted savings claim is supported.
