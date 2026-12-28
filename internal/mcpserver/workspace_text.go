@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
@@ -89,6 +90,28 @@ func workspaceImpactText(r core.ImpactResult) *mcp.CallToolResult {
 		emit("origin", r.Origin)
 		for _, c := range r.Matches {
 			emit("match", c)
+		}
+	})
+}
+
+func specText(r app.SpecContext) *mcp.CallToolResult {
+	return workspaceText(r.Repositories, r.Coverage, r.Budget, nil, nil, core.Timing{}, func(ref func(fileKey) string, b *strings.Builder) {
+		for _, n := range r.Locations {
+			f := ref(fileKey{n.RepositoryID, n.Path, n.ReadPath, n.FileHash})
+			writeLocation(b, core.Evidence{ID: n.Ref, Role: n.Role, Path: f, Symbol: n.Symbol, StartLine: n.StartLine, EndLine: n.EndLine})
+		}
+		for _, e := range r.Links {
+			fmt.Fprintf(b, "%s %s %s %s %s", field(e.Origin), field(e.Direction), field(e.Target), field(e.Relation), field(e.Resolution))
+			if e.Hops > 0 {
+				fmt.Fprintf(b, " hops=%d", e.Hops)
+			}
+			if e.CallLine > 0 {
+				fmt.Fprintf(b, " call_line=%d", e.CallLine)
+			}
+			if e.Flow != "" {
+				fmt.Fprintf(b, " flow=%s", field(e.Flow))
+			}
+			b.WriteByte('\n')
 		}
 	})
 }

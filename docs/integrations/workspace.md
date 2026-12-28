@@ -24,10 +24,11 @@ Choose one to eight distinct, existing, non-overlapping roots. IDs are case sens
 
 ## Calls
 
-The workspace exposes the same four tools. Every call requires a nonempty `repository_ids` array without duplicates. Each path is relative to each selected root. No background scan starts on launch.
+The workspace adds `spec_context` to the four single-project tools. Every call requires a nonempty `repository_ids` array without duplicates. Each path is relative to each selected root. No background scan starts on launch.
 
 | Tool | Example arguments |
 | --- | --- |
+| `spec_context` | `{"repository_ids":["web","api"],"question":"order cancellation and refunds"}` |
 | `search_context` | `{"repository_ids":["web","api"],"question":"GET /api/orders","max_tokens":1200}` |
 | `impact_analysis` | `{"repository_ids":["web","api"],"origin_repository_id":"api","symbol":"GET /api/orders","direction":"upstream","depth":1}` |
 | `index_status` | `{"repository_ids":["web","api"]}` |
@@ -74,3 +75,13 @@ For downstream or bidirectional impact, use depth 2 to follow a locally construc
 ## Compact workspace text
 
 Set `CODEWEFT_COMPACT=true` before starting the workspace server. Search and impact text contain a per-answer file dictionary keyed by repository, path, read path and optional hash. Look up `F1:42` in that dictionary, then use the actual path for a new request. The text retains the selected generations, pending files, gaps, graph provenance, flow hints and budget. Structured content is unchanged. Clients that read only structured content may see no token reduction. With compact mode off, text mirrors structured JSON.
+
+## One-call spec context
+
+Call `spec_context` with selected `repository_ids` and a short `question` in the source language (up to 4096 bytes). It always uses direct retrieval, even with adaptive ranking enabled. No origin, model, source upload, refresh request or additional configuration is required. Existing project-only clients continue using search and impact.
+
+The compact text and structured graph describe the same locations. In `links`, `direction` is relative to `origin`. An upstream target is a caller. `call_line` belongs to the caller. Use `read_path` from the sibling parent. Only reuse N and F references within one response. Save structured content privately with `include_hashes: true` for a point-in-time attachment. Use named snapshot plans for CLI comparisons. No source excerpts are returned.
+
+The server runs one bounded change search. It examines up to 50,000 units per graph, picks up to four origins per project and eight overall, then follows direct neighbors, mapped or inferred HTTP endpoints and value-flow hints up to two steps. It considers up to 16 neighbors per origin and verifies retained files together with another shared 32 MiB read allowance. Total deadline 30 seconds. The usual workspace `max_tokens` bounds estimated serialized location and link bytes divided by four. Status and coverage are separate. Compact text is always enabled for this tool.
+
+Inspect `coverage.missing` including missing origins, directions by node reference, tests, freshness, truncation and cross-project contracts. A partial index with parse warnings may provide hash-checked navigation while failing freshness. Pending roots contribute no locations. A generation change during verification can require a retry. Read the key declarations and tests locally before drafting. Structural coverage cannot prove business behavior.

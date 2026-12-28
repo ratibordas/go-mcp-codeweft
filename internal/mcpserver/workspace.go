@@ -22,6 +22,13 @@ type workspaceSearch struct {
 	searchInput
 }
 
+type specInput struct {
+	workspaceScope
+	Question      string `json:"question" jsonschema:"concise behavior and domain terms in the source language (usually English), no starting symbols needed"`
+	MaxTokens     int    `json:"max_tokens,omitempty" jsonschema:"shared location and link budget, default 3500"`
+	IncludeHashes bool   `json:"include_hashes,omitempty" jsonschema:"include file hashes for private attachments"`
+}
+
 type workspaceImpact struct {
 	ReadPath string `json:"read_path,omitempty" jsonschema:"copy a workspace read_path exactly instead of symbol or path"`
 	workspaceScope
@@ -36,6 +43,14 @@ type workspaceRefresh struct {
 
 func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
 	compact := os.Getenv("CODEWEFT_COMPACT") == "true"
+	mcp.AddTool(server, &mcp.Tool{Name: "spec_context", Description: "Start a spec or plan in one call. Discover entry points, callers, downstream effects, HTTP and grouping hints across selected repositories. Use read_path verbatim for focused source reads. Check coverage.missing and verify inferred links, grouping keys, alternative paths and tests."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, app.SpecContext, error) {
+			out, err := ws.SpecContext(ctx, in.IDs, in.Question, in.MaxTokens, in.IncludeHashes, progressSink(req))
+			if err != nil {
+				return nil, app.SpecContext{}, err
+			}
+			return specText(out), out, nil
+		})
 	mcp.AddTool(server, &mcp.Tool{Name: "impact_analysis", Description: "Trace a decision or write boundary. Copy origin_repository_id and exactly one of read_path, path or symbol (path#symbol for collisions). Use depth 2 for data flow and grouping keys. Check coverage.missing locally. Verify inferred or manual links."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in workspaceImpact) (*mcp.CallToolResult, core.ImpactResult, error) {
 			if in.ReadPath != "" {

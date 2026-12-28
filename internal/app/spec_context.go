@@ -68,7 +68,7 @@ func (ws *Workspace) SpecContext(ctx context.Context, ids []string, question str
 	var scopes []specScope
 	for i, r := range projects {
 		s := search.Repositories[i]
-		if s.State != "ready" || s.Generation == 0 || len(s.Pending) > 0 {
+		if (s.State != "ready" && s.State != "degraded") || s.Generation == 0 || len(s.Pending) > 0 {
 			continue
 		}
 		scopes = append(scopes, specScope{r, projGraph(r), s.Generation})
@@ -93,7 +93,7 @@ func (ws *Workspace) SpecContext(ctx context.Context, ids []string, question str
 	}
 	for _, s := range scopes {
 		status := s.repo.app.Index.Status()
-		if status.State != "ready" || status.ActiveGeneration != s.generation || len(status.Pending) > 0 || projGraph(s.repo) != s.graph {
+		if (status.State != "ready" && status.State != "degraded") || status.ActiveGeneration != s.generation || len(status.Pending) > 0 || projGraph(s.repo) != s.graph {
 			return SpecContext{}, errors.New("workspace changed during spec walk, refresh and retry")
 		}
 	}
