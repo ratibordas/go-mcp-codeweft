@@ -101,7 +101,7 @@ func TestWorkspaceSCIP(t *testing.T) {
 	client := connectIndexedWorkspace(t, map[string]string{"web": root}, nil, map[string]string{"web": path})
 	query := func() bool {
 		var out core.ImpactResult
-		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"web"}, "origin_repository_id": "web", "symbol": "readValue", "direction": "upstream", "depth": 1}, &out)
+		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"web"}, "origin_repository_id": "web", "path": "a.ts", "direction": "upstream", "depth": 1}, &out)
 		for _, m := range out.Matches {
 			if m.Resolution == "scip" && m.Relation == "references" && m.Path == "b.ts" && m.CallLine == 0 {
 				return true

@@ -246,7 +246,19 @@ func (g *Graph) Impact(symbolOrPath, direction string, depth int) core.ImpactRes
 	}
 	origin := g.unitsByID[id]
 	result.Origin = candidate(origin, "")
-	for _, match := range g.Neighbors([]string{id}, direction, depth) {
+	// Files own declarations through structural edges which the public API
+	// filters. Start from their declarations too so a one-hop file query can
+	// actually reach callers. Never include the package shared by other files.
+	seeds := []string{id}
+	if origin.Kind == "file" && origin.Path != "" {
+		for _, child := range g.idsByPath[origin.Path] {
+			u := g.unitsByID[child]
+			if u.Kind != "package" && u.Kind != "file" && u.FileHash == origin.FileHash {
+				seeds = append(seeds, child)
+			}
+		}
+	}
+	for _, match := range g.Neighbors(seeds, direction, depth) {
 		item := candidate(match.Unit, match.Relation)
 		item.Direction, item.Resolution = match.Direction, match.Resolution
 		item.Hops, item.CallLine = match.Distance, match.CallLine

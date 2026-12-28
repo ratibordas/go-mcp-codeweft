@@ -21,6 +21,19 @@ func TestImpactReportsDirectSitesAndPropagatesInferredHops(t *testing.T) {
 	}
 }
 
+func TestFileImpactStartsAtOwnedDeclarations(t *testing.T) {
+	units := []core.CodeUnit{{ID: "file", Path: "a.go", Kind: "file", FileHash: "x"}, {ID: "fn", Path: "a.go", Kind: "function", FileHash: "x"}, {ID: "pkg", Path: "a.go", Kind: "package", FileHash: "x"}, {ID: "old", Path: "a.go", FileHash: "y"}, {ID: "caller", Path: "b.go"}, {ID: "other", Path: "c.go"}}
+	edges := []core.CodeEdge{{SourceID: "caller", TargetID: "fn", Relation: "calls"}, {SourceID: "other", TargetID: "pkg", Relation: "imports"}, {SourceID: "other", TargetID: "old", Relation: "references"}}
+	g := New(units, edges)
+	got := g.Impact("a.go", Upstream, 1)
+	if len(got.Matches) != 1 || got.Matches[0].ID != "caller" || got.Matches[0].Hops != 1 || got.Origin.ID != "file" {
+		t.Fatal(got)
+	}
+	if len(g.Impact("a.go", Downstream, 1).Matches) != 0 {
+		t.Fatal("wrong direction")
+	}
+}
+
 func TestNeighborsUsesSortedMinimumDistanceAcrossCycles(t *testing.T) {
 	g := New(
 		[]core.CodeUnit{{ID: "A"}, {ID: "B"}, {ID: "C"}, {ID: "D"}, {ID: "E"}},
