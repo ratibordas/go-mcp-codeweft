@@ -1,7 +1,9 @@
 package graph
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,7 +80,7 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	for key := range g.idsBySymbol {
 		g.idsBySymbol[key] = uniqueSorted(g.idsBySymbol[key])
 	}
-	seen := map[string]bool{}
+	seen := make(map[edgeIdentity]bool, len(edges))
 	for _, edge := range sortedEdges(edges) {
 		if edge.Relation == "fetches" {
 			if u, ok := g.unitsByID[edge.SourceID]; ok && u.FileHash == edge.FileHash && edge.TargetID != "" {
@@ -102,11 +104,10 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 		g.out[edge.SourceID] = append(g.out[edge.SourceID], edge)
 		g.in[edge.TargetID] = append(g.in[edge.TargetID], edge)
 	}
-	for id := range g.out {
-		sort.Slice(g.out[id], func(i, j int) bool { return fullEdgeKey(g.out[id][i]) < fullEdgeKey(g.out[id][j]) })
-	}
-	for id := range g.in {
-		sort.Slice(g.in[id], func(i, j int) bool { return fullEdgeKey(g.in[id][i]) < fullEdgeKey(g.in[id][j]) })
+	// Adjacency follows target order for deterministic shortest paths. Incoming
+	// lists already follow source order from sortedEdges.
+	for _, list := range g.out {
+		slices.SortStableFunc(list, func(a, b core.CodeEdge) int { return cmp.Compare(a.TargetID, b.TargetID) })
 	}
 	return g
 }
@@ -164,15 +165,23 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 		if current.distance > 0 && g.unitsByID[current.id].Kind == "package" {
 			continue
 		}
-		for _, step := range g.steps(current.id, direction) {
+		edges := g.out[current.id]
+		if direction == Upstream {
+			edges = g.in[current.id]
+		}
+		for _, edge := range edges {
+			next := edge.TargetID
+			if direction == Upstream {
+				next = edge.SourceID
+			}
 			nextDistance := current.distance + 1
-			if prior, exists := seen[step.id]; exists && prior <= nextDistance {
+			if prior, exists := seen[next]; exists && prior <= nextDistance {
 				continue
 			}
-			seen[step.id] = nextDistance
-			queue = append(queue, walk{id: step.id, distance: nextDistance})
-			if unit, exists := g.unitsByID[step.id]; exists {
-				matches[step.id] = Match{Direction: direction, Resolution: step.edge.Resolution, Unit: unit, Distance: nextDistance, Relation: step.edge.Relation, Path: step.edge.Path}
+			seen[next] = nextDistance
+			queue = append(queue, walk{id: next, distance: nextDistance})
+			if unit, exists := g.unitsByID[next]; exists {
+				matches[next] = Match{Direction: direction, Resolution: edge.Resolution, Unit: unit, Distance: nextDistance, Relation: edge.Relation, Path: edge.Path}
 			}
 		}
 	}
@@ -239,32 +248,6 @@ type walk struct {
 	distance int
 }
 
-type step struct {
-	id   string
-	edge core.CodeEdge
-}
-
-func (g *Graph) steps(id, direction string) []step {
-	result := []step{}
-	if direction == Downstream || direction == Both {
-		for _, edge := range g.out[id] {
-			result = append(result, step{id: edge.TargetID, edge: edge})
-		}
-	}
-	if direction == Upstream || direction == Both {
-		for _, edge := range g.in[id] {
-			result = append(result, step{id: edge.SourceID, edge: edge})
-		}
-	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].id != result[j].id {
-			return result[i].id < result[j].id
-		}
-		return fullEdgeKey(result[i].edge) < fullEdgeKey(result[j].edge)
-	})
-	return result
-}
-
 func (g *Graph) resolve(value string) (string, string) {
 	if g == nil || value == "" {
 		return "", "graph origin is empty or unavailable"
@@ -316,9 +299,12 @@ func candidate(unit core.CodeUnit, relation string) core.Candidate {
 }
 
 func sortedEdges(edges []core.CodeEdge) []core.CodeEdge {
-	result := append([]core.CodeEdge(nil), edges...)
-	sort.Slice(result, func(i, j int) bool {
-		return fullEdgeKey(result[i]) < fullEdgeKey(result[j])
+	result := slices.Clone(edges)
+	slices.SortFunc(result, func(a, b core.CodeEdge) int {
+		return cmp.Or(cmp.Compare(a.SourceID, b.SourceID), cmp.Compare(a.Relation, b.Relation),
+			cmp.Compare(a.TargetID, b.TargetID), cmp.Compare(a.Path, b.Path), cmp.Compare(a.StartLine, b.StartLine),
+			cmp.Compare(a.FileHash, b.FileHash), cmp.Compare(a.Resolution, b.Resolution),
+			cmp.Compare(a.EndLine, b.EndLine), cmp.Compare(a.Generation, b.Generation))
 	})
 	return result
 }
@@ -338,12 +324,13 @@ func completeUnitKey(unit core.CodeUnit) string {
 	}, "\x00")
 }
 
-func edgeKey(edge core.CodeEdge) string {
-	return strings.Join([]string{edge.SourceID, edge.Relation, edge.TargetID, edge.Path, fmt.Sprint(edge.StartLine)}, "\x00")
+type edgeIdentity struct {
+	source, relation, target, path string
+	line                           uint32
 }
 
-func fullEdgeKey(edge core.CodeEdge) string {
-	return strings.Join([]string{edgeKey(edge), edge.FileHash, edge.Resolution, fmt.Sprint(edge.EndLine), fmt.Sprint(edge.Generation)}, "\x00")
+func edgeKey(e core.CodeEdge) edgeIdentity {
+	return edgeIdentity{e.SourceID, e.Relation, e.TargetID, e.Path, e.StartLine}
 }
 
 func uniqueSorted(values []string) []string {
