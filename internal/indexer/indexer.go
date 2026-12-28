@@ -87,6 +87,7 @@ type Config struct {
 	ScriptParser   ScriptParser
 	MarkdownParser MarkdownParser
 	Embedder       core.Embedder
+	CodeVectors    *CodeVectors
 	HistoricRates  map[string]float64
 	Now            func() time.Time
 	UUIDReader     io.Reader
@@ -131,18 +132,20 @@ func (e *FreshnessError) Error() string {
 type Indexer struct {
 	cfg Config
 
-	mu           sync.Mutex
-	active       *work
-	queued       *work
-	nextWaiterID uint64
-	tracker      *Tracker
-	loaded       bool
-	manifest     map[string]core.FileState
-	graph        *graph.Graph
-	recordedHead string
-	dirtyPaths   []string
-	metadata     graph.ChangeMetadata
-	embedPending map[string]bool
+	mu             sync.Mutex
+	active         *work
+	queued         *work
+	nextWaiterID   uint64
+	tracker        *Tracker
+	loaded         bool
+	manifest       map[string]core.FileState
+	graph          *graph.Graph
+	recordedHead   string
+	dirtyPaths     []string
+	metadata       graph.ChangeMetadata
+	embedPending   map[string]bool
+	codeReady      bool
+	codeGeneration uint64
 }
 
 type work struct {
@@ -244,7 +247,16 @@ func (i *Indexer) EnsureFresh(ctx context.Context, paths []string, sink core.Pro
 	return result, nil
 }
 
-func (i *Indexer) Initialize(ctx context.Context) error { return i.loadState(ctx) }
+func (i *Indexer) Initialize(ctx context.Context) error {
+	if _, shared := i.cfg.Store.(StoreAdapter); shared {
+		lock, err := project.LockWriter(ctx, i.cfg.Root)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
+	return i.loadState(ctx)
+}
 
 func (i *Indexer) Pending() []string {
 	i.mu.Lock()
@@ -254,9 +266,12 @@ func (i *Indexer) Pending() []string {
 
 func (i *Indexer) Status() core.IndexStatus {
 	i.mu.Lock()
-	tracker := i.tracker
-	i.mu.Unlock()
-	return tracker.statusSnapshot()
+	defer i.mu.Unlock()
+	status := i.tracker.statusSnapshot()
+	if i.cfg.CodeVectors != nil && (!i.codeReady || i.codeGeneration != status.ActiveGeneration) {
+		status.Warnings = appendUnique(status.Warnings, "code vectors pending")
+	}
+	return status
 }
 
 func (i *Indexer) Manifest() map[string]core.FileState {
@@ -299,6 +314,15 @@ func newWork(mode Mode) *work {
 
 func (i *Indexer) run(current *work) {
 	current.result, current.err = i.execute(current.ctx, current)
+	if current.err == nil && i.cfg.CodeVectors != nil && len(current.result.Pending) == 0 {
+		current.mu.Lock()
+		current.activating = false
+		if len(current.waiters) == 0 {
+			current.cancel()
+		}
+		current.mu.Unlock()
+		current.err = i.updateCodeVectors(current.ctx, &current.result)
+	}
 	close(current.done)
 	i.mu.Lock()
 	if i.active == current {
@@ -455,6 +479,30 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	if i.cfg.Store == nil {
 		return result, errors.New("index store is required")
 	}
+	var lock *os.File
+	if _, shared := i.cfg.Store.(StoreAdapter); shared {
+		var err error
+		lock, err = project.LockWriter(ctx, i.cfg.Root)
+		if err != nil {
+			return result, err
+		}
+		defer func() {
+			if lock != nil {
+				lock.Close()
+			}
+		}()
+		next, err := i.cfg.Store.NextGeneration(ctx, i.cfg.ProjectID)
+		if err != nil {
+			return result, err
+		}
+		i.mu.Lock()
+		if next != i.tracker.statusSnapshot().ActiveGeneration+1 {
+			i.loaded = false
+			i.codeReady = false
+			i.embedPending = map[string]bool{}
+		}
+		i.mu.Unlock()
+	}
 	if err := i.loadState(ctx); err != nil {
 		return result, err
 	}
@@ -551,6 +599,12 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	tracker.advance(uint64(len(outputs)), uint64(len(outputs)), uint64(len(outputs)), 0)
 
 	tracker.phase("embed", uint64(chunkCount(outputs)))
+	unlocked := lock != nil && i.cfg.Embedder != nil && chunkCount(outputs) > 0
+	if unlocked {
+		lock.Close()
+		lock = nil
+		terminalWriteAttempted = true
+	}
 	embedWarnings, embeddingPending, err := i.embed(ctx, outputs)
 	if err != nil {
 		return result, err
@@ -562,6 +616,23 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	tracker.advance(uint64(chunkCount(outputs)), uint64(chunkCount(outputs)), uint64(len(outputs)), uint64(chunkCount(outputs)))
 
 	tracker.phase("persist", uint64(len(outputs)+len(plan.Deleted)))
+	if unlocked {
+		lock, err = project.LockWriter(ctx, i.cfg.Root)
+		if err != nil {
+			return result, err
+		}
+	}
+	if lock != nil {
+		next, err := i.cfg.Store.NextGeneration(ctx, i.cfg.ProjectID)
+		if err != nil {
+			return result, err
+		}
+		if next != generation {
+			terminalWriteAttempted = true
+			return result, errors.New("index generation superseded")
+		}
+		terminalWriteAttempted = false
+	}
 	pending, activated, err := i.persist(ctx, current, outputs, plan.Deleted, manifest, generation, consulted, consultedBaseline, tracker)
 	if err != nil {
 		return result, err

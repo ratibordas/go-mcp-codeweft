@@ -61,8 +61,12 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 			return nil, fmt.Errorf("ollama embed response has %d embeddings for %d inputs", len(response.Embeddings), end-start)
 		}
 		for _, vector := range response.Embeddings {
-			if len(vector) != embeddingSize {
-				return nil, fmt.Errorf("ollama embedding dimension is %d, want %d", len(vector), embeddingSize)
+			size := c.cfg.EmbeddingDimensions
+			if size == 0 {
+				size = embeddingSize
+			}
+			if len(vector) != size {
+				return nil, fmt.Errorf("ollama embedding dimension is %d, want %d", len(vector), size)
 			}
 		}
 		result = append(result, response.Embeddings...)

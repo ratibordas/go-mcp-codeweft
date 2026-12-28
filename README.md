@@ -30,6 +30,12 @@ Set `CODEWEFT_MODE=direct` in the server process environment to run all four too
 
 For change coverage, call `search_context` with a concrete identifier or route in the question and `"intent":"change"`. Use `"intent":"lookup"` for ordinary search. Omitting intent allows simple English and Russian change terms to trigger coverage. Codeweft checks the current bytes and index hash for each location. Role labels use static patterns. Check `gaps` for missing, pending, uncertain or truncated roles and `freshness.pending` for excluded files. The estimated token budget covers the summary, locations and gaps. Timing, freshness and protocol overhead count separately toward actual client usage.
 
+## Optional code vectors
+
+In direct or rerank mode, set `CODEWEFT_CODE_VECTORS=ollama` and `CODEWEFT_CODE_REVISION` to the immutable revision of your installed encoder. Update the revision whenever the encoder changes. `CODEWEFT_CODE_MODEL` defaults to `qwen3-embedding:0.6b` and `CODEWEFT_CODE_DIMENSIONS` to 1024. This sends queries and up to the first 4,096 bytes of each indexed declaration to the configured Ollama service. A non-loopback endpoint requires explicit `CODEWEFT_OLLAMA_TRUSTED=true`. Enable it only for a service authorized to receive the source. Document embeddings remain independent.
+
+Each refresh or search can fill up to 256 missing code vectors in batches of 16. Repeat a delta refresh while `code vectors pending` appears. Check the model, revision and dimensions if the warning persists. A full refresh also cleans up obsolete symbol hashes. Unset `CODEWEFT_CODE_VECTORS` and restart to disable code embeddings. Drain existing writers before upgrading or rolling back. Clients must share a local filesystem with working advisory locks. See [measurements](openspec/changes/rework-codeweft/review.md#stage-4-verification) before enabling this on a large checkout.
+
 ## Optional ranking and client profiles
 
 Set `CODEWEFT_MODE=rerank` for direct retrieval with up to one chat request to reorder verified search locations. Keep host delegation disabled in this mode. Ollama is the default ranking provider. For a trusted OpenAI-compatible service such as Basalt Qwen4, run the synthetic `codeweft probe-chat` check first. See [client setup and model policy](docs/integrations/profiles.md) for environment variables, trust settings, document embeddings and the same public fixture for Codex, Claude Code, Gemini CLI and OpenCode.

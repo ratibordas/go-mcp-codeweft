@@ -350,6 +350,15 @@ func (s *Store) CleanupObsolete(ctx context.Context, projectID string) error {
             FROM files WHERE project_id = ? GROUP BY path
         )
 	) WHERE deleted = false)`
+	// Resolve active hashes before the writer lease is released. A later
+	// manifest must not change which cache entries this mutation targets.
+	const obsoleteVectors = `ALTER TABLE code_vectors DELETE WHERE project_id = ?
+		AND (path,unit_id,source_hash) NOT IN (
+			SELECT path,id,SHA256(source) FROM code_units WHERE project_id=?
+			AND (path,file_hash,generation) IN ` + active + `) SETTINGS mutations_sync=1`
+	if err := s.conn.Exec(ctx, obsoleteVectors, projectID, projectID, projectID); err != nil {
+		return fmt.Errorf("cleanup code vectors: %w", err)
+	}
 	for _, table := range []string{"code_units", "code_edges", "doc_chunks"} {
 		query := "ALTER TABLE " + table + " DELETE WHERE project_id = ? AND (path, file_hash, generation) NOT IN " + active
 		if err := s.conn.Exec(ctx, query, projectID, projectID); err != nil {
@@ -360,8 +369,8 @@ func (s *Store) CleanupObsolete(ctx context.Context, projectID string) error {
 }
 
 func (s *Store) Purge(ctx context.Context, projectID string) error {
-	for _, table := range []string{"code_units", "code_edges", "doc_chunks", "files", "index_runs"} {
-		if err := s.conn.Exec(ctx, "ALTER TABLE "+table+" DELETE WHERE project_id = ?", projectID); err != nil {
+	for _, table := range []string{"code_units", "code_edges", "doc_chunks", "code_vectors", "files", "index_runs"} {
+		if err := s.conn.Exec(ctx, "ALTER TABLE "+table+" DELETE WHERE project_id = ? SETTINGS mutations_sync=1", projectID); err != nil {
 			return fmt.Errorf("purge %s: %w", table, err)
 		}
 	}

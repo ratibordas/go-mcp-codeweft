@@ -224,10 +224,10 @@ func TestMigrateCreatesOnlyConfiguredTables(t *testing.T) {
 	if err := NewWithDB(db).Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(db.execs) != 6 {
-		t.Fatalf("got %d migration statements, want 6", len(db.execs))
+	if len(db.execs) != 7 {
+		t.Fatalf("got %d migration statements, want 7", len(db.execs))
 	}
-	for _, table := range []string{"files", "code_units", "code_edges", "doc_chunks", "index_runs"} {
+	for _, table := range []string{"files", "code_units", "code_edges", "doc_chunks", "index_runs", "code_vectors"} {
 		found := false
 		for _, call := range db.execs {
 			found = found || strings.Contains(call.query, "CREATE TABLE IF NOT EXISTS "+table)
@@ -392,8 +392,8 @@ func TestPurgeScopesEveryTable(t *testing.T) {
 	if err := NewWithDB(db).Purge(context.Background(), "project-one"); err != nil {
 		t.Fatal(err)
 	}
-	if len(db.execs) != 5 {
-		t.Fatalf("got %d purge statements, want 5", len(db.execs))
+	if len(db.execs) != 6 {
+		t.Fatalf("got %d purge statements, want 6", len(db.execs))
 	}
 	for _, call := range db.execs {
 		if !strings.Contains(call.query, "WHERE project_id = ?") {
@@ -413,11 +413,18 @@ func TestCleanupObsoleteScopesDerivedRowsByActiveHash(t *testing.T) {
 	if err := NewWithDB(db).CleanupObsolete(context.Background(), "p"); err != nil {
 		t.Fatal(err)
 	}
-	if len(db.execs) != 3 {
-		t.Fatalf("got %d cleanup statements, want 3", len(db.execs))
+	if len(db.execs) != 4 {
+		t.Fatalf("got %d cleanup statements, want 4", len(db.execs))
 	}
 	for _, call := range db.execs {
 		query := compactSQL(call.query)
+		if strings.Contains(query, "ALTER TABLE code_vectors") {
+			if !strings.Contains(query, "(path,unit_id,source_hash) NOT IN") || !strings.Contains(query, "(path,file_hash,generation) IN") ||
+				len(call.args) != 3 || call.args[0] != "p" || call.args[1] != "p" || call.args[2] != "p" {
+				t.Fatalf("unscoped code vector cleanup: %#v", call)
+			}
+			continue
+		}
 		if !strings.Contains(query, "argMax(tuple(file_hash, deleted, generation), generation)") ||
 			!strings.Contains(query, "(path, file_hash, generation) NOT IN") {
 			t.Fatalf("cleanup does not compare active path, hash, and generation: %s", call.query)

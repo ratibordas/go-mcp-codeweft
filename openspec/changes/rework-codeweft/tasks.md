@@ -19,9 +19,9 @@
 
 ## 4. Semantic indexing
 
-- [ ] 4.1 Rehearse additive ClickHouse migrations, interrupted upgrades, writer contention, project cleanup and rollback on disposable stores.
-- [ ] 4.2 Embed changed symbols in batches. Verify cache reuse, revision and dimension isolation, pending-vector fallback and memory limits.
-- [ ] 4.3 Compare graph plus text with and without vectors on held-out queries. Record recall, query plans, latency and token cost.
+- [x] 4.1 Rehearse additive ClickHouse migrations, interrupted upgrades, writer contention, project cleanup and rollback on disposable stores.
+- [x] 4.2 Embed changed symbols in batches. Verify cache reuse, revision and dimension isolation, pending-vector fallback and memory limits.
+- [x] 4.3 Compare graph plus text with and without vectors on held-out queries. Record recall, query plans, latency and token cost.
 
 ## 5. Python and Next.js
 

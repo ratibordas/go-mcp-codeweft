@@ -7,12 +7,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
+	CodeVectors        *CodeVectors `yaml:"-"`
 	CompatibleChat     *chat.OpenAI `yaml:"-"`
 	DocumentEmbeddings bool         `yaml:"-"`
 	Mode               string       `yaml:"-"`
@@ -21,6 +24,11 @@ type Config struct {
 	Ollama             Ollama       `yaml:"ollama"`
 	Index              Index        `yaml:"index"`
 	Retrieval          Retrieval    `yaml:"retrieval"`
+}
+
+type CodeVectors struct {
+	Model, Revision string
+	Dimensions      int
 }
 
 type ClickHouse struct {
@@ -92,6 +100,28 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	applyEnvironment(&cfg, lookup)
+	if provider, _ := lookup("CODEWEFT_CODE_VECTORS"); provider != "" {
+		if cfg.Mode != "direct" && cfg.Mode != "rerank" {
+			return Config{}, errors.New("code vectors require direct or rerank mode")
+		}
+		trusted, _ := lookup("CODEWEFT_OLLAMA_TRUSTED")
+		if err := validateEndpoint(cfg.Ollama.BaseURL, trusted == "true"); err != nil {
+			return Config{}, err
+		}
+		model, _ := lookup("CODEWEFT_CODE_MODEL")
+		if model == "" {
+			model = cfg.Ollama.EmbeddingModel
+		}
+		revision, _ := lookup("CODEWEFT_CODE_REVISION")
+		dim := cfg.Ollama.EmbeddingDimensions
+		if value, ok := lookup("CODEWEFT_CODE_DIMENSIONS"); ok {
+			dim, _ = strconv.Atoi(value)
+		}
+		if provider != "ollama" || strings.TrimSpace(revision) == "" || dim < 1 || dim > 8192 {
+			return Config{}, errors.New("code vectors require ollama, CODEWEFT_CODE_REVISION and 1–8192 dimensions")
+		}
+		cfg.CodeVectors = &CodeVectors{Model: model, Revision: revision, Dimensions: dim}
+	}
 	if cfg.Mode == "rerank" {
 		if err := cfg.configureRanking(lookup); err != nil {
 			return Config{}, err

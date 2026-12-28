@@ -30,12 +30,13 @@ type SearchStore interface {
 }
 
 type Config struct {
-	ProjectID  string
-	Freshener  Freshener
-	Store      SearchStore
-	Embedder   core.Embedder
-	GraphDepth int
-	MaxTokens  int
+	ProjectID   string
+	Freshener   Freshener
+	Store       SearchStore
+	Embedder    core.Embedder
+	CodeVectors *indexer.CodeVectors
+	GraphDepth  int
+	MaxTokens   int
 }
 
 type Service struct{ cfg Config }
@@ -144,6 +145,14 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	}
 	if requiredErr != nil {
 		return core.RetrievalResult{}, requiredErr
+	}
+	if s.cfg.CodeVectors != nil {
+		items, err := s.cfg.CodeVectors.Search(ctx, s.cfg.ProjectID, req.Question, searchPaths)
+		if err != nil {
+			warnings = append(warnings, "code vector search unavailable")
+		} else if len(items) > 0 {
+			lists = append(lists, items)
+		}
 	}
 	preliminary := rank(lists, terms)
 	if graphCandidates := expandGraph(s.cfg.Freshener.Graph(), terms, searchPaths, s.cfg.GraphDepth); len(graphCandidates) != 0 {

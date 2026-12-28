@@ -20,6 +20,7 @@ import (
 )
 
 type App struct {
+	root        string
 	ProjectID   string
 	Store       *store.Store
 	Index       *indexer.Indexer
@@ -57,15 +58,24 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 	if cfg.Mode == "direct" || (cfg.Mode == "rerank" && !cfg.DocumentEmbeddings) {
 		embedder = nil
 	}
+	var code *indexer.CodeVectors
+	if cfg.CodeVectors != nil {
+		model := cfg.Ollama
+		model.EmbeddingModel = cfg.CodeVectors.Model
+		model.EmbeddingDimensions = cfg.CodeVectors.Dimensions
+		code = &indexer.CodeVectors{Profile: *cfg.CodeVectors, Store: database, Embedder: ollama.New(model, nil)}
+	}
 	idx := indexer.New(indexer.Config{
-		ProjectID: projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
+		CodeVectors: code,
+		ProjectID:   projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
 		TextOnly: embedder == nil, Store: indexer.NewStoreAdapter(database), Embedder: embedder,
 	})
 	if err := idx.Initialize(ctx); err != nil {
 		return closeOnError(err)
 	}
 	retriever := retrieval.New(retrieval.Config{
-		ProjectID: projectID, Freshener: idx, Store: database, Embedder: embedder,
+		CodeVectors: code,
+		ProjectID:   projectID, Freshener: idx, Store: database, Embedder: embedder,
 		GraphDepth: cfg.Retrieval.GraphDepth, MaxTokens: cfg.Retrieval.MaxTokens,
 	})
 	agentCfg := agent.Config{
@@ -82,7 +92,7 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		agentCfg.Refiner = agent.NewRefiner(agentCfg.Chat)
 	}
 	modelAgent := agent.New(agentCfg)
-	return &App{ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, Agent: modelAgent, InitialMode: initialMode(idx.Manifest())}, nil
+	return &App{root: cfg.ProjectRoot, ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, Agent: modelAgent, InitialMode: initialMode(idx.Manifest())}, nil
 }
 
 func (a *App) StartInitial(ctx context.Context) {
@@ -105,6 +115,11 @@ func (a *App) Purge(ctx context.Context) error {
 	if a == nil || a.Store == nil {
 		return fmt.Errorf("application is not open")
 	}
+	lock, err := project.LockWriter(ctx, a.root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	return a.Store.Purge(ctx, a.ProjectID)
 }
 
