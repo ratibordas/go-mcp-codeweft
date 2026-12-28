@@ -524,6 +524,44 @@ func TestFullCleanupFailureIsOnlyAWarningAndRunStoresGitState(t *testing.T) {
 	}
 }
 
+type blockedRunStore struct {
+	indexer.Store
+	started, resume chan struct{}
+}
+
+func (s blockedRunStore) LoadLatestRun(ctx context.Context, id string) (indexer.RunSnapshot, error) {
+	close(s.started)
+	<-s.resume
+	return s.Store.LoadLatestRun(ctx, id)
+}
+
+func TestInitializeDoesNotBlockStatusOnStore(t *testing.T) {
+	cfg := newDeps().config()
+	store := blockedRunStore{cfg.Store, make(chan struct{}), make(chan struct{})}
+	cfg.Store = store
+	idx := indexer.New(cfg)
+	done := make(chan error, 1)
+	go func() { done <- idx.Initialize(t.Context()) }()
+	select {
+	case <-store.started:
+	case err := <-done:
+		t.Fatalf("unexpected initialization: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("store not reached")
+	}
+	status := make(chan struct{})
+	go func() { idx.Status(); close(status) }()
+	select {
+	case <-status:
+	case <-time.After(time.Second):
+		t.Error("status blocked on storage")
+	}
+	close(store.resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInitializeRestoresStatusWithoutStartingAWrite(t *testing.T) {
 	deps := newDeps()
 	deps.store.ManifestState["a.go"] = core.FileState{Path: "a.go", Hash: hash("a"), Generation: 5, ParserVersion: project.ParserVersion}

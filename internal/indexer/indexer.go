@@ -669,10 +669,11 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	if err != nil {
 		return result, err
 	}
+	// Build the immutable replacement while readers can still use the last snapshot.
+	nextGraph, nextPython := graph.New(units, edges), pyparser.Active(units, edges)
+	nextManifest := cloneManifest(newManifest)
 	i.mu.Lock()
-	i.manifest = cloneManifest(newManifest)
-	i.graph = graph.New(units, edges)
-	i.python = pyparser.Active(units, edges)
+	i.manifest, i.graph, i.python = nextManifest, nextGraph, nextPython
 	i.recordedHead = plan.Head
 	i.dirtyPaths = sortedUnique(append(append([]string(nil), plan.DirtyPaths...), result.Pending...))
 	i.metadata = mergeMetadata(i.metadata, parseMetadata)
@@ -714,28 +715,28 @@ func (i *Indexer) loadState(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	i.mu.Lock()
-	if !i.loaded {
-		run, err := i.cfg.Store.LoadLatestRun(ctx, i.cfg.ProjectID)
+	run, err := i.cfg.Store.LoadLatestRun(ctx, i.cfg.ProjectID)
+	if err != nil {
+		return err
+	}
+	var pending []string
+	if !i.cfg.TextOnly {
+		pending, err = i.cfg.Store.LoadEmbeddingPending(ctx, i.cfg.ProjectID)
 		if err != nil {
-			i.mu.Unlock()
 			return err
 		}
-		var pending []string
-		if !i.cfg.TextOnly {
-			pending, err = i.cfg.Store.LoadEmbeddingPending(ctx, i.cfg.ProjectID)
-			if err != nil {
-				i.mu.Unlock()
-				return err
-			}
-		}
-		i.manifest = cloneManifest(manifest)
-		i.graph = graph.New(units, edges)
-		i.python = pyparser.Active(units, edges)
+	}
+	nextGraph, nextPython := graph.New(units, edges), pyparser.Active(units, edges)
+	metadata := metadataFromActive(manifest, units, edges)
+	nextManifest := cloneManifest(manifest)
+	status := runStatus(run, manifest)
+	i.mu.Lock()
+	if !i.loaded {
+		i.manifest, i.graph, i.python = nextManifest, nextGraph, nextPython
 		i.recordedHead = run.GitHead
 		i.dirtyPaths = append([]string(nil), run.DirtyPaths...)
-		i.tracker.restore(runStatus(run, manifest))
-		i.metadata = metadataFromActive(manifest, units, edges)
+		i.tracker.restore(status)
+		i.metadata = metadata
 		for _, path := range pending {
 			i.embedPending[path] = true
 		}
