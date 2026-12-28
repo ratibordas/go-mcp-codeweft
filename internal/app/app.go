@@ -74,8 +74,9 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		return closeOnError(err)
 	}
 	retriever := retrieval.New(retrieval.Config{
-		CodeVectors: code,
-		ProjectID:   projectID, Freshener: idx, Store: database, Embedder: embedder,
+		DisablePageRank: cfg.DisablePageRank,
+		CodeVectors:     code,
+		ProjectID:       projectID, Freshener: idx, Store: database, Embedder: embedder,
 		GraphDepth: cfg.Retrieval.GraphDepth, MaxTokens: cfg.Retrieval.MaxTokens,
 	})
 	agentCfg := agent.Config{

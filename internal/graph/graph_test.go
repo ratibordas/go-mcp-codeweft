@@ -217,3 +217,24 @@ func matchIDs(matches []Match) []string {
 	}
 	return ids
 }
+
+func TestPageRankBoundedAndPersonalized(t *testing.T) {
+	units := []core.CodeUnit{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "outside"}}
+	candidates := []core.Candidate{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	edges := []core.CodeEdge{{SourceID: "a", TargetID: "b", Relation: "calls"}, {SourceID: "b", TargetID: "c", Relation: "references"}, {SourceID: "a", TargetID: "d", Relation: "contains"}, {SourceID: "c", TargetID: "outside", Relation: "calls"}}
+	g := New(units, edges)
+	scores := g.PageRank(candidates, candidates[:1])
+	if len(scores) != 4 || scores["b"] <= scores["c"] || scores["c"] <= 0 || scores["d"] != 0 || !reflect.DeepEqual(scores, g.PageRank(candidates, candidates[:1])) {
+		t.Fatal(scores)
+	}
+	sum := 0.0
+	for _, v := range scores {
+		sum += v
+	}
+	if sum < .999999 || sum > 1.000001 {
+		t.Fatal(sum)
+	}
+	if g.PageRank(candidates, nil) != nil {
+		t.Fatal("ranked without seeds")
+	}
+}

@@ -15,6 +15,7 @@ import (
 )
 
 type Config struct {
+	DisablePageRank    bool         `yaml:"-"`
 	CodeVectors        *CodeVectors `yaml:"-"`
 	CompatibleChat     *chat.OpenAI `yaml:"-"`
 	DocumentEmbeddings bool         `yaml:"-"`
@@ -101,6 +102,13 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	applyEnvironment(&cfg, lookup)
+	if value, ok := lookup("CODEWEFT_PAGERANK"); ok {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, errors.New("invalid CODEWEFT_PAGERANK")
+		}
+		cfg.DisablePageRank = !enabled
+	}
 	if provider, _ := lookup("CODEWEFT_CODE_VECTORS"); provider != "" {
 		if cfg.Mode != "direct" && cfg.Mode != "rerank" {
 			return Config{}, errors.New("code vectors require direct or rerank mode")

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 )
 
 func TestPrioritizeWorkspace(t *testing.T) {
@@ -223,4 +224,13 @@ func candidatePositions(values []core.Candidate) map[string]int {
 		result[value.ID] = index
 	}
 	return result
+}
+
+func TestRankWithGraphPreservesExactAndBreaksLexicalTie(t *testing.T) {
+	list := []core.Candidate{{ID: "a", Symbol: "Start", Path: "a"}, {ID: "b", Path: "b"}, {ID: "c", Path: "c"}}
+	g := graph.New([]core.CodeUnit{{ID: "a", Path: "a"}, {ID: "b", Path: "b"}, {ID: "c", Path: "c"}}, []core.CodeEdge{{SourceID: "a", TargetID: "c", Relation: "calls"}})
+	got := rankWithGraph([][]core.Candidate{list}, []string{"Start"}, g, list[:1])
+	if len(got) != 3 || got[0].ID != "a" || got[1].ID != "c" {
+		t.Fatal(got)
+	}
 }

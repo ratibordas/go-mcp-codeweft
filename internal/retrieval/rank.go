@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 )
 
 const (
@@ -132,6 +133,9 @@ func identifierShaped(value string) bool {
 }
 
 func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
+	return rankWithGraph(lists, terms, nil, nil)
+}
+func rankWithGraph(lists [][]core.Candidate, terms []string, g *graph.Graph, seeds []core.Candidate) []core.Candidate {
 	byID := map[string]core.Candidate{}
 	for _, list := range lists {
 		for index, candidate := range list {
@@ -154,7 +158,7 @@ func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
 		candidate.Score = boostedScore(candidate, terms)
 		result = append(result, candidate)
 	}
-	sort.SliceStable(result, func(i, j int) bool {
+	less := func(i, j int) bool {
 		if result[i].Exact() != result[j].Exact() {
 			return result[i].Exact()
 		}
@@ -174,7 +178,16 @@ func rank(lists [][]core.Candidate, terms []string) []core.Candidate {
 			return result[i].Symbol < result[j].Symbol
 		}
 		return result[i].ID < result[j].ID
-	})
+	}
+	sort.SliceStable(result, less)
+	if mass := g.PageRank(result, seeds); len(mass) > 0 {
+		for i, c := range result {
+			if !c.Exact() {
+				result[i].Score += .25 * mass[c.ID]
+			}
+		}
+		sort.SliceStable(result, less)
+	}
 	return diversify(result)
 }
 

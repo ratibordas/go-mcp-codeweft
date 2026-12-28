@@ -35,13 +35,14 @@ type SearchStore interface {
 }
 
 type Config struct {
-	ProjectID   string
-	Freshener   Freshener
-	Store       SearchStore
-	Embedder    core.Embedder
-	CodeVectors *indexer.CodeVectors
-	GraphDepth  int
-	MaxTokens   int
+	DisablePageRank bool
+	ProjectID       string
+	Freshener       Freshener
+	Store           SearchStore
+	Embedder        core.Embedder
+	CodeVectors     *indexer.CodeVectors
+	GraphDepth      int
+	MaxTokens       int
 }
 
 type Service struct{ cfg Config }
@@ -233,7 +234,11 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 	if req.Intent == "change" {
 		lists = append(lists, referencedTypes(s.cfg.Freshener.Graph(), preliminary, searchPaths))
 	}
-	candidates := rank(lists, terms)
+	var rankGraph *graph.Graph
+	if !s.cfg.DisablePageRank {
+		rankGraph = s.cfg.Freshener.Graph()
+	}
+	candidates := rankWithGraph(lists, terms, rankGraph, preliminary)
 	if req.Intent != "change" {
 		candidates = filterRouteIntent(candidates, terms)
 	}
