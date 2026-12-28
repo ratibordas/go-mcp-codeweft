@@ -1,0 +1,41 @@
+## 1. Project workflow and baseline
+
+- [ ] 1.1 Smoke-test both project skills with a valid MCP session and an unavailable server. Verify the resulting spec distinguishes manual evidence and preserves human edits.
+- [ ] 1.2 Score expected paths, symbols, roles, duplicates and stale ranges. Prove a deliberately short incomplete answer fails the benchmark.
+- [ ] 1.3 Freeze independent Go, renamed and unrelated fixtures. Capture the targeted local baseline and current model-first results with full client usage and latency.
+
+## 2. Bounded MCP
+
+- [ ] 2.1 Preserve four typed tools and legacy validation. Test direct status and refresh without chat, including cancellation.
+- [ ] 2.2 Serve scoped text and graph search with hash validation. Test deleted, changed and pending files under concurrent reads.
+- [ ] 2.3 Replace benchmark-specific expansion and validation with explicit intent and role coverage. Check English and Russian parity and budget gaps.
+
+## 3. Chat and client profiles
+
+- [ ] 3.1 Isolate chat transport from embeddings. Replay Ollama and OpenAI-compatible tool calls with synthetic fixtures. Reject unknown refs.
+- [ ] 3.2 Smoke-test Basalt Qwen4 with synthetic input. Record supported options, deadline behavior and actual usage without credentials.
+- [ ] 3.3 Document and check signed-in Codex, Claude Code, Gemini CLI and OpenCode against the same public fixture. Test a host without a worker.
+- [ ] 3.4 Check optional cheap delegation against local rerank and direct mode. Verify the selected policy prevents duplicate inference and unapproved egress.
+
+## 4. Semantic indexing
+
+- [ ] 4.1 Rehearse additive ClickHouse migrations, interrupted upgrades, writer contention, project cleanup and rollback on disposable stores.
+- [ ] 4.2 Embed changed symbols in batches. Verify cache reuse, revision and dimension isolation, pending-vector fallback and memory limits.
+- [ ] 4.3 Compare graph plus text with and without vectors on held-out queries. Record recall, query plans, latency and token cost.
+
+## 5. Python and Next.js
+
+- [ ] 5.1 Trace Python packages, aliases, Django includes and FastAPI decorators. Check unresolved dynamics and reverse invalidation.
+- [ ] 5.2 Trace App and Pages routes, HTTP methods, dynamic segments, aliases and callers. Check generated-output exclusions and JS/TS regressions.
+- [ ] 5.3 Validate each language independently on an authorized read-only real project. Keep private evidence local.
+
+## 6. Evidence-backed specs and single-project acceptance
+
+- [ ] 6.1 Produce and refresh a proposal from code and conflicting Markdown. Verify accepted requirements, gaps, scenarios, attribution and stale-reference handling.
+- [ ] 6.2 Run the paired acceptance matrix. Record cold and warm results, total hosted usage and unresolved checks before promoting any defaults.
+
+## 7. Multi-repository support last
+
+- [ ] 7.1 After single-project acceptance, add allowlisted repository selection. Exercise collisions, traversal, symlink rejection and legacy single-root behavior.
+- [ ] 7.2 Verify cross-project contract edges, partial failure, bounded concurrent search, per-project refresh and isolated cleanup.
+- [ ] 7.3 Compare a real authorized workspace with isolated project queries. Rerun acceptance, verify rollback and document remaining limitations.

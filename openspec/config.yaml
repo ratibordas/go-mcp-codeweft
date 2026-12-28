@@ -1,0 +1,21 @@
+schema: spec-driven
+skillsScope: project
+context: |
+  Read SPECOPS.md and the current public MCP contract. Write in English.
+  Use the codeweft-spec skill. Keep private source, prompts and credentials local.
+rules:
+  proposal:
+    - Explain user impact, scope, compatibility, measurement and unknowns.
+  specs:
+    - Write observable SHALL requirements with WHEN and THEN scenarios.
+  design:
+    - Explain evidence, architecture, resource limits, fallback and rollback.
+  tasks:
+    - Order tasks by dependency and pair each task with an observable check.
+operations:
+  apply:
+    guidance:
+      - Record actual checks and unresolved coverage in review.md.
+  archive:
+    guidance:
+      - Verify public behavior and strict validation before archiving.

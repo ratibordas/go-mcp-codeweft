@@ -2,6 +2,8 @@
 
 Codeweft is a local, single-project MCP server that gives coding agents compact, current context instead of making vendor models repeatedly scan an entire repository. Every MCP command is handled by a local Ollama model. The model chooses bounded code search, documentation search, graph traversal, and incremental indexing tools, then returns a validated result to Codex or Claude.
 
+For the proposed redesign, project search and spec skills, see [SpecOps](SPECOPS.md) and [issue #1](https://github.com/ratibordas/go-mcp-codeweft/issues/1). The setup below describes the current server.
+
 ## Prerequisites
 
 - Go 1.27 for native builds
