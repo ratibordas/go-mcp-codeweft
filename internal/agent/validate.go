@@ -196,11 +196,7 @@ func (s *Service) validateContext(raw json.RawMessage, state *runState, maxToken
 			item.ID, item.Type = fmt.Sprintf("C%d", codeID), "code"
 		}
 		if state.ledger.strictCoverage {
-			if candidate.Resolution == "inferred" || candidate.Resolution == "unresolved" {
-				unverified[roleFor(candidate, current)] = "uncertain"
-			} else {
-				item.Role = roleFor(candidate, current)
-			}
+			item.Role = verifiedRole(candidate, current, unverified)
 		}
 		evidence = append(evidence, item)
 	}

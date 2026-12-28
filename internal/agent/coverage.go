@@ -12,6 +12,15 @@ var changeRoles = []string{"registration", "handler", "interface", "service", "d
 var routeRegistration = regexp.MustCompile(`(?i)\.(handlefunc|handle|get|put|delete|post|patch|options|route)\s*\(\s*["']`)
 var persistence = regexp.MustCompile(`(?i)^(save|insert|update|delete|find|load|store|persist|query|upsert)`)
 
+func verifiedRole(c core.Candidate, source string, unverified map[string]string) string {
+	role := roleFor(c, source)
+	if c.Resolution == "inferred" || c.Resolution == "unresolved" {
+		unverified[role] = "uncertain"
+		return ""
+	}
+	return role
+}
+
 // Use the declaration and verified range, never a role supplied by a model.
 func roleFor(c core.Candidate, source string) string {
 	file := strings.ToLower(c.Path)

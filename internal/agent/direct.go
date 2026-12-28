@@ -222,11 +222,7 @@ func (s *Service) VerifySearch(ctx context.Context, req core.SearchRequest, raw 
 			item.FileHash = c.FileHash
 		}
 		if req.Intent == "change" {
-			if c.Resolution == "inferred" || c.Resolution == "unresolved" {
-				unverified[roleFor(c, current)] = "uncertain"
-			} else {
-				item.Role = roleFor(c, current)
-			}
+			item.Role = verifiedRole(c, current, unverified)
 		}
 		result.Evidence = append(result.Evidence, item)
 	}
