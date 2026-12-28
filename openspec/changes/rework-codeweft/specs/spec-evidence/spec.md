@@ -18,3 +18,22 @@ The spec workflow SHALL link current contracts, accepted requirements, affected 
 
 - **WHEN** a cited dependency moves after a human edits a requirement
 - **THEN** the review replaces or flags the stale citation and preserves the human decision
+
+### Requirement: Reproducible workspace evidence
+
+The snapshot command SHALL bind named decisions to verified locations in selected repositories, detect changes against a private previous snapshot and keep the author's proposal untouched.
+
+#### Scenario: Rechecking a decision
+
+- **WHEN** a cited file changes while its line numbers stay constant
+- **THEN** rechecking flags the affected evidence or rejects a stale origin
+
+#### Scenario: Partial refresh
+
+- **WHEN** a repository is pending or changes generation while collecting a trace
+- **THEN** the command rejects the inconsistent attachment
+
+#### Scenario: Optional short selection
+
+- **WHEN** the operator explicitly requests a ranked brief
+- **THEN** only supplied references can be selected, origins remain visible and evidence is checked again before output

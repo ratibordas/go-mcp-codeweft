@@ -49,3 +49,9 @@ Keep project indexes separate. Resolve an allowlisted workspace at launch. Requi
 ## Migration Plan
 
 Baseline first, then opt-in bounded retrieval and adapters. Add code vectors behind a separate switch and roll out each language independently. Rebuild only affected units for parser changes. Keep legacy clients on the old policy until the single-project checks pass. Disable refinement, semantic retrieval or workspace mode independently on failure. Revert to the previous binary with its original single-project configuration after draining writers. Leave additive tables intact. Validate rollback on a disposable upgraded database before release.
+
+## Decision traces
+
+A workspace snapshot uses the existing search and impact services. The plan grants no filesystem access. The operator's workspace remains the sole root authority. Verify the current byte hashes of the selected results and require consistent ready generations across calls. Keep the attachment private. The snapshot is bounded and cannot establish absence. Reject a failed refresh without replacing prior evidence. An explicitly selected chat reranker receives metadata once. Repeat verification after inference. Keep plan text and manual routing decisions separate from model output.
+
+Use structured edge keys and deterministic adjacency order. Prepare graph, manifest and Python state outside the reader mutex, then publish together. Retain the project writer lock during refresh. Protect vector distance against mixed dimensions before SQL filters run. The size and profile predicates still exclude incompatible rows. No storage migration or new transaction is needed. See [graph research](../../../docs/research/code-graph-context.md).

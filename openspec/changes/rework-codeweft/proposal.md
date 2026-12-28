@@ -90,3 +90,7 @@ Test observable behavior at the existing typed MCP client boundary, then inspect
 Deliver in order. Establish the baseline and project skills, decouple retrieval from chat, add provider and client support, evaluate code embeddings, add Python and Next.js, verify spec generation, then implement workspaces. Preserve the last known-good single-project configuration throughout rollout.
 
 A historical single-task estimate suggested 11–15% lower context after reading source. It mixed token estimators and omitted some follow-up costs. It provides motivation only. Readiness requires new paired measurements and a documented fallback for every incomplete result.
+
+## Review follow-up
+
+Make workspace impact usable during planning. Attach selected decision traces to the author's spec and flag changes before implementation. Keep short ranked reading lists optional. Distinguish inferred hooks and reviewed handler mappings from parsed routes. Evaluate latency and correct consumer coverage before changing defaults.

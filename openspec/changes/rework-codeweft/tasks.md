@@ -39,3 +39,10 @@
 - [x] 7.1 After single-project acceptance, add allowlisted repository selection. Exercise collisions, traversal, symlink rejection and legacy single-root behavior.
 - [x] 7.2 Verify cross-project contract edges, partial failure, bounded concurrent search, per-project refresh and isolated cleanup.
 - [x] 7.3 Compare a real authorized workspace with isolated project queries. Rerun acceptance, verify rollback and document remaining limitations.
+
+## 8. Review follow-up
+
+- [x] 8.1 Reject stale and misattributed citations, retain route requirements and report omitted roles.
+- [x] 8.2 Replay workspace snapshots, compare file edits, check short selections and trace explicitly reviewed dynamic handlers.
+- [x] 8.3 Compare graph builds and verify status can be read while startup waits on storage.
+- [ ] 8.4 Complete the release matrix and confirm CI on hosted runners before promotion.
