@@ -34,7 +34,7 @@ type searchInput struct {
 }
 
 type impactInput struct {
-	Symbol    string `json:"symbol,omitempty" jsonschema:"Exact unique symbol from search_context. Omit path when using symbol."`
+	Symbol    string `json:"symbol,omitempty" jsonschema:"Use relative/path#symbol from search_context for duplicate names or an exact unique symbol. Omit path."`
 	Path      string `json:"path,omitempty" jsonschema:"Project-relative file path instead of symbol. Prefer this for duplicate names. Omit symbol."`
 	Direction string `json:"direction" jsonschema:"upstream, downstream, or both"`
 	Depth     int    `json:"depth" jsonschema:"graph depth from 1 to 2"`

@@ -283,6 +283,22 @@ func (g *Graph) resolve(value string) (string, string) {
 	if id := g.routes.match(value); id != "" {
 		return id, ""
 	}
+	// A file-qualified name selects one declaration without exposing unit IDs.
+	if i := strings.LastIndexByte(value, '#'); i > 0 && i < len(value)-1 {
+		var found string
+		for _, id := range g.idsByPath[value[:i]] {
+			u := g.unitsByID[id]
+			if u.QualifiedName == value[i+1:] || u.Name == value[i+1:] {
+				if found != "" {
+					return "", "ambiguous symbol within file"
+				}
+				found = id
+			}
+		}
+		if found != "" {
+			return found, ""
+		}
+	}
 	return "", fmt.Sprintf("graph origin %q not found", value)
 }
 

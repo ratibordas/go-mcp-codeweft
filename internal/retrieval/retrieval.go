@@ -16,6 +16,11 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
 
+var (
+	ErrAmbiguousOrigin = errors.New("ambiguous impact origin: use symbol 'relative/path#symbol' or path alone")
+	ErrMissingOrigin   = errors.New("impact origin not found: use a location returned by search_context")
+)
+
 type Freshener interface {
 	EnsureFresh(context.Context, []string, core.ProgressSink) (core.SyncResult, error)
 	Graph() *graph.Graph
@@ -318,6 +323,9 @@ func expandPathScopes(scopes []string, manifest map[string]core.FileState) []str
 
 func (s *Service) Impact(ctx context.Context, req core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
 	result, err := s.ImpactCandidates(ctx, req, sink)
+	if errors.Is(err, ErrAmbiguousOrigin) && len(result.Warnings) > 0 {
+		return core.ImpactResult{}, errors.New(result.Warnings[0])
+	}
 	if err != nil {
 		return core.ImpactResult{}, err
 	}
@@ -375,7 +383,10 @@ func (s *Service) ImpactCandidates(ctx context.Context, req core.ImpactRequest, 
 	}
 	result := g.Impact(origin, req.Direction, req.Depth)
 	if len(result.Warnings) != 0 {
-		return core.ImpactResult{}, errors.New(result.Warnings[0])
+		if strings.HasPrefix(result.Warnings[0], "ambiguous") {
+			return result, ErrAmbiguousOrigin
+		}
+		return core.ImpactResult{}, ErrMissingOrigin
 	}
 	result.Generation = syncResult.Generation
 	result.Warnings = append(result.Warnings, compactIndexWarnings(syncResult.Warnings)...)

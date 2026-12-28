@@ -11,6 +11,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
+	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
 type contract struct{ Consumer, Provider, Method, Route string }
@@ -42,11 +43,10 @@ func (ws *Workspace) Impact(ctx context.Context, ids []string, origin string, re
 
 	var local core.ImpactResult
 	states := make([]core.RepositoryState, len(projects))
-	var source int
+	source := slices.IndexFunc(projects, func(r *repository) bool { return r.id == origin })
 	errs := ws.run(ctx, projects, 15*time.Second, sink, func(ctx context.Context, i int, a *App, sink core.ProgressSink) error {
 		id := projects[i].id
 		if id == origin {
-			source = i
 			var e error
 			local, e = a.Retrieval.ImpactCandidates(ctx, req, sink)
 			if e != nil {
@@ -74,8 +74,18 @@ func (ws *Workspace) Impact(ctx context.Context, ids []string, origin string, re
 			states[i] = core.RepositoryState{RepositoryID: projects[i].id, State: "unavailable"}
 		}
 	}
-	if states[source].RepositoryID != origin || errs[source] != nil || states[source].State == "pending" || states[source].Generation != local.Generation {
-		return core.ImpactResult{}, errors.New("impact origin unavailable, missing, pending or ambiguous")
+	if e := errs[source]; e != nil {
+		switch {
+		case errors.Is(e, context.DeadlineExceeded):
+			return core.ImpactResult{}, errors.New("impact deadline exceeded: finish refresh_index before retrying")
+		case errors.Is(e, retrieval.ErrAmbiguousOrigin), errors.Is(e, retrieval.ErrMissingOrigin):
+			return core.ImpactResult{}, e
+		default:
+			return core.ImpactResult{}, errors.New("impact origin unavailable: check index_status and repository access")
+		}
+	}
+	if states[source].State == "pending" || states[source].Generation != local.Generation {
+		return core.ImpactResult{}, errors.New("impact index pending: retry after refresh_index")
 	}
 	out := core.ImpactResult{Repositories: states, Generation: local.Generation, Freshness: local.Freshness, Timing: local.Timing}
 	var crossings, nearby []core.Candidate

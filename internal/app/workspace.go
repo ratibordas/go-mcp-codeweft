@@ -178,6 +178,9 @@ func (ws *Workspace) run(ctx context.Context, projects []*repository, timeout ti
 				}
 			}
 			errs[i] = fn(job, i, r.app, progress)
+			if job.Err() != nil {
+				errs[i] = job.Err()
+			}
 		})
 	}
 	group.Wait()

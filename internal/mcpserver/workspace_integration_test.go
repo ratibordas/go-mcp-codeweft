@@ -78,7 +78,16 @@ func TestWorkspaceImpactByPathWithDuplicateSymbols(t *testing.T) {
 	})
 	client := workspaceClient(t, map[string]string{"app": root})
 	args := map[string]any{"repository_ids": []string{"app"}, "origin_repository_id": "app", "direction": "both", "depth": 1, "symbol": "submit"}
-	expectRefusal(t, client, "impact_analysis", args)
+	rejected, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "impact_analysis", Arguments: args})
+	if err != nil || !rejected.IsError || !strings.Contains(rejected.Content[0].(*mcp.TextContent).Text, "#symbol") {
+		t.Fatalf("ambiguous origin: %+v %v", rejected, err)
+	}
+	args["symbol"] = "server.ts#submit"
+	var exact core.ImpactResult
+	callTool(t, client, "impact_analysis", args, &exact)
+	if exact.Origin.Symbol != "submit" || exact.Origin.Path != "server.ts" {
+		t.Fatalf("%+v", exact)
+	}
 	delete(args, "symbol")
 	args["path"] = "server.ts"
 	var impact core.ImpactResult
