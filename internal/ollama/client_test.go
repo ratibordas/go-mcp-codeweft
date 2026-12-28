@@ -246,7 +246,11 @@ func TestWaitingForSerializedRequestRespectsContext(t *testing.T) {
 	<-started
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := c.Embed(ctx, []string{"text"})
+	encoder := c.WithEncoder(config.CodeVectors{Model: "code", Dimensions: 32, Revision: "v2"})
+	if encoder.cfg.EmbeddingModel == c.cfg.EmbeddingModel || encoder.sem != c.sem {
+		t.Fatal("encoder isolation or concurrency limit lost")
+	}
+	_, err := encoder.Embed(ctx, []string{"text"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want context deadline", err)
 	}

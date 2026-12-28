@@ -45,6 +45,15 @@ func New(cfg config.Ollama, httpClient *http.Client) *Client {
 	}
 }
 
+// WithEncoder shares the existing server connection and concurrency limit.
+func (c *Client) WithEncoder(profile config.CodeVectors) *Client {
+	encoder := *c
+	encoder.cfg.EmbeddingModel = profile.Model
+	encoder.cfg.EmbeddingDimensions = profile.Dimensions
+	encoder.cfg.EmbeddingRevision = profile.Revision
+	return &encoder
+}
+
 // DocumentProfile identifies the configured encoder without storing endpoint
 // details or credentials. Bump the revision when replacing a mutable model tag.
 func (c *Client) DocumentProfile() string {

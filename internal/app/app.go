@@ -62,10 +62,7 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 	var code *indexer.CodeVectors
 	if cfg.CodeVectors != nil {
-		model := cfg.Ollama
-		model.EmbeddingModel = cfg.CodeVectors.Model
-		model.EmbeddingDimensions = cfg.CodeVectors.Dimensions
-		code = &indexer.CodeVectors{Profile: *cfg.CodeVectors, Store: database, Embedder: ollama.New(model, nil)}
+		code = &indexer.CodeVectors{Profile: *cfg.CodeVectors, Store: database, Embedder: models.WithEncoder(*cfg.CodeVectors)}
 	}
 	idx := indexer.New(indexer.Config{
 		BoundedEmbeddings: cfg.Mode == "rerank",
