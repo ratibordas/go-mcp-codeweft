@@ -4,7 +4,9 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +70,36 @@ func expectRefusal(t *testing.T, client *mcp.ClientSession, name string, args ma
 	if err == nil && !result.IsError {
 		t.Errorf("accepted %s %+v", name, args)
 	}
+}
+
+func TestWorkspaceReviewedHandler(t *testing.T) {
+	web, api := t.TempDir(), t.TempDir()
+	sourceFiles(t, web, map[string]string{"client.ts": "export function current(){return fetch('/api/current/')}\n"})
+	body := "class Profiles:\n    def current(self): return 42\n"
+	sourceFiles(t, api, map[string]string{"views.py": body})
+	symbol := "views.Profiles.current"
+	client := workspaceClient(t, map[string]string{"web": web, "api": api}, map[string]string{"consumer": "web", "provider": "api", "method": "GET", "route": "/api/current/", "handler": symbol, "file_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
+	check := func(repo, name, peer string) {
+		t.Helper()
+		var got core.ImpactResult
+		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"api", "web"}, "origin_repository_id": repo, "symbol": name, "depth": 1, "direction": "both"}, &got)
+		for _, m := range got.Matches {
+			if m.RepositoryID != repo {
+				if peer == "" || m.Resolution != "manual" || m.Symbol != peer {
+					t.Fatal(m)
+				}
+				return
+			}
+		}
+		if peer != "" {
+			t.Fatalf("missing %s %+v", peer, got)
+		}
+	}
+	check("web", "current", symbol)
+	check("api", symbol, "current")
+	sourceFiles(t, api, map[string]string{"views.py": body + "# changed\n"})
+	check("web", "current", "")
+	check("api", symbol, "")
 }
 
 func TestWorkspaceImpactByPathWithDuplicateSymbols(t *testing.T) {

@@ -39,6 +39,10 @@ Check `repositories` in every result. Search and impact label each citation with
 
 Search interleaves per-project rankings in repository ID order. Across repositories, exact symbol or path matches come first, then locations matching multiple distinct query terms in their metadata. Ties retain interleaved order and role reservations still apply. It divides the 5,000 code and 50 document SQL row caps, 50 ranked results per lexical list, 12,000 candidate tokens and 32 MiB file verification allowance across the selection. The merged evidence uses one 256–12,000 token budget, default 3,500. Metadata is separate. A workspace can return fewer locations than independent searches. Narrow the selection for additional coverage. Workspace text carries the structured JSON, including repository labels. For offline `spec` use single-project search with hashes.
 
+### Reviewed dynamic routes
+
+If the server constructs URLs dynamically, an operator can add both `handler` (for example `views.Profiles.current`) and `file_hash` (lowercase SHA-256 of the provider source file) to the mapping. Inspect the router, method, path and declaration first. The caller must still be a parsed literal fetch. The target must be a unique function or method in the selected provider. The edge is marked `resolution: manual` in either direction. A changed handler file disables the mapping until reviewed. Changes to separate routing files require independent review. Omit both fields for normal parsed routes.
+
 ## Recovery
 
 Stop workspace clients and let writers drain. Restart with `serve --project /work/server` and the prior environment. Existing per-project indexes remain usable. To remove one index, use the existing confirmed single-project `purge` command for that canonical root after stopping its writers. The workspace has no bulk purge operation.

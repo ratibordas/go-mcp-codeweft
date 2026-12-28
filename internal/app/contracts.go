@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -14,7 +15,30 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
-type contract struct{ Consumer, Provider, Method, Route string }
+type contract struct {
+	Consumer, Provider, Method, Route string
+	Handler                           string `json:"handler,omitempty"`
+	FileHash                          string `json:"file_hash,omitempty"`
+}
+
+func (c contract) validHandler() bool {
+	if c.Handler == "" {
+		return c.FileHash == ""
+	}
+	hash, err := hex.DecodeString(c.FileHash)
+	return err == nil && len(hash) == 32 && strings.TrimSpace(c.Handler) == c.Handler
+}
+
+// Dynamic routers may need a human-reviewed declaration. Its hash binds the
+// declaration, not the routing configuration. Never label this edge parsed.
+func (c contract) target(g *graph.Graph) (core.Candidate, string, bool) {
+	if c.Handler != "" {
+		item, ok := g.Lookup(c.Handler)
+		return item, "manual", ok && (item.Type == "function" || item.Type == "method") && item.FileHash == c.FileHash
+	}
+	item, ok := g.Lookup(c.endpoint())
+	return item, "contract", ok && item.Type == "route" && item.Symbol == c.endpoint()
+}
 
 func (c contract) endpoint() string { return c.Method + " " + c.Route }
 
@@ -145,13 +169,17 @@ func (ws *Workspace) cross(src, dst *graph.Graph, origin, peer string, c core.Ca
 			if !slices.ContainsFunc(src.Fetchers(endpoint), func(v core.Candidate) bool { return v.ID == c.ID }) {
 				continue
 			}
-			if target, ok := dst.Lookup(endpoint); ok && target.Type == "route" && target.Symbol == endpoint {
-				target.Direction, target.Relation, target.Resolution = graph.Downstream, "fetches", "contract"
+			if target, resolution, ok := m.target(dst); ok {
+				target.Direction, target.Relation, target.Resolution = graph.Downstream, "fetches", resolution
 				matches = append(matches, target)
 			}
-		case m.Provider == origin && m.Consumer == peer && direction != graph.Downstream && c.Type == "route" && c.Symbol == endpoint:
+		case m.Provider == origin && m.Consumer == peer && direction != graph.Downstream:
+			target, resolution, ok := m.target(src)
+			if !ok || target.ID != c.ID {
+				continue
+			}
 			for _, caller := range dst.Fetchers(endpoint) {
-				caller.Direction, caller.Resolution = graph.Upstream, "contract"
+				caller.Direction, caller.Resolution = graph.Upstream, resolution
 				matches = append(matches, caller)
 			}
 		}

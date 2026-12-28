@@ -93,7 +93,7 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 		return nil, errors.New("too many workspace contracts")
 	}
 	for _, c := range spec.Contracts {
-		if ws.projects[c.Consumer] == nil || ws.projects[c.Provider] == nil || c.Consumer == c.Provider || retrieval.LiteralRoute(c.endpoint()) != c.endpoint() || strings.HasPrefix(c.Route, "//") {
+		if !c.validHandler() || ws.projects[c.Consumer] == nil || ws.projects[c.Provider] == nil || c.Consumer == c.Provider || retrieval.LiteralRoute(c.endpoint()) != c.endpoint() || strings.HasPrefix(c.Route, "//") {
 			return nil, errors.New("invalid workspace contract")
 		}
 	}
