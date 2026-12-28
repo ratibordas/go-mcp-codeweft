@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/syntax"
 	ts "github.com/tree-sitter/go-tree-sitter"
 	python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 )
@@ -75,7 +76,10 @@ func (s Snapshot) Parse(ctx context.Context, sources map[string][]byte, deleted 
 		}
 		m := &module{name: moduleName(file), source: data, aliases: map[string]string{}, routers: map[string]string{}, imports: map[string]uint32{}}
 		m.File.Path = file
-		tree := parser.ParseCtx(ctx, m.source, nil)
+		tree, err := syntax.Parse(ctx, parser, m.source)
+		if err != nil {
+			return nil, err
+		}
 		if tree == nil {
 			return nil, fmt.Errorf("could not parse %s", file)
 		}

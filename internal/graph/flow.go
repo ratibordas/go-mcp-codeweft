@@ -8,6 +8,7 @@ import (
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/next"
+	"github.com/ratibordas/go-mcp-codeweft/internal/syntax"
 	ts "github.com/tree-sitter/go-tree-sitter"
 	python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 )
@@ -89,8 +90,8 @@ func (g *Graph) traceBody(ctx context.Context, src core.Candidate) []core.Candid
 		return nil
 	}
 	body := []byte(src.Content)
-	tree := p.ParseCtx(ctx, body, nil)
-	if tree == nil {
+	tree, err := syntax.Parse(ctx, p, body)
+	if err != nil || tree == nil {
 		return nil
 	}
 	defer tree.Close()
