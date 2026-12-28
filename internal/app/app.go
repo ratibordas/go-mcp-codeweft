@@ -66,8 +66,9 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		code = &indexer.CodeVectors{Profile: *cfg.CodeVectors, Store: database, Embedder: ollama.New(model, nil)}
 	}
 	idx := indexer.New(indexer.Config{
-		CodeVectors: code,
-		ProjectID:   projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
+		BoundedEmbeddings: cfg.Mode == "rerank",
+		CodeVectors:       code,
+		ProjectID:         projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
 		TextOnly: embedder == nil, Store: indexer.NewStoreAdapter(database), Embedder: embedder,
 	})
 	if err := idx.Initialize(ctx); err != nil {

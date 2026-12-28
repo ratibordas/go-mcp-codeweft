@@ -13,11 +13,55 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
+
+func TestSlowDocumentProviderKeepsLexicalEvidence(t *testing.T) {
+	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("disposable database required")
+	}
+	var embeds atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		if r.URL.Path == "/api/embed" {
+			embeds.Add(1)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(7 * time.Second):
+			}
+		}
+		http.Error(w, "offline", 503)
+	}))
+	defer model.Close()
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{"guide.md": "# Dispatch\nDispatch orders\n"})
+	env := map[string]string{"CODEWEFT_MODE": "rerank", "CODEWEFT_CLICKHOUSE_DSN": dsn, "CODEWEFT_EMBEDDINGS": "ollama", "CODEWEFT_OLLAMA_URL": model.URL}
+	cfg, err := config.Load([]string{"--project", root}, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.Open(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	defer a.Purge(context.Background())
+	server, client := connectTestServer(t, a.Agent, nil)
+	defer server.Close()
+	defer client.Close()
+	started := time.Now()
+	result := semanticSearch(t, client, "Dispatch")
+	warnings := strings.Join(result.Warnings, " ")
+	if time.Since(started) > 6*time.Second || embeds.Load() != 2 || len(result.Evidence) != 1 || result.Evidence[0].Path != "guide.md" || !strings.Contains(warnings, "embedding unavailable") || !strings.Contains(warnings, "document vector search unavailable") {
+		t.Fatalf("after %v, %d embeddings: %+v", time.Since(started), embeds.Load(), result)
+	}
+}
 
 func TestMCPIndependentRankingAndEmbeddings(t *testing.T) {
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")

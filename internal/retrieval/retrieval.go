@@ -78,7 +78,7 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 		vectors [][]float32
 		err     error
 	}
-	embedCtx, cancelEmbed := context.WithCancel(ctx)
+	embedCtx, cancelEmbed := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelEmbed()
 	embedding := make(chan embeddingResult, 1)
 	go func() {
@@ -141,7 +141,12 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 		results <- searchResult{kind: "docs", candidates: items, err: searchErr}
 	}()
 	go func() {
-		embedded := <-embedding
+		var embedded embeddingResult
+		select {
+		case embedded = <-embedding:
+		case <-embedCtx.Done():
+			embedded.err = embedCtx.Err()
+		}
 		if embedded.err != nil || len(embedded.vectors) != 1 {
 			embedErr := embedded.err
 			if embedErr == nil {

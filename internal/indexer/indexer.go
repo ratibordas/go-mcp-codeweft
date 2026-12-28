@@ -76,21 +76,22 @@ type Store interface {
 }
 
 type Config struct {
-	TextOnly       bool
-	ProjectID      string
-	Root           string
-	Index          config.Index
-	Store          Store
-	Planner        Planner
-	Source         Source
-	GoParser       GoParser
-	ScriptParser   ScriptParser
-	MarkdownParser MarkdownParser
-	Embedder       core.Embedder
-	CodeVectors    *CodeVectors
-	HistoricRates  map[string]float64
-	Now            func() time.Time
-	UUIDReader     io.Reader
+	BoundedEmbeddings bool
+	TextOnly          bool
+	ProjectID         string
+	Root              string
+	Index             config.Index
+	Store             Store
+	Planner           Planner
+	Source            Source
+	GoParser          GoParser
+	ScriptParser      ScriptParser
+	MarkdownParser    MarkdownParser
+	Embedder          core.Embedder
+	CodeVectors       *CodeVectors
+	HistoricRates     map[string]float64
+	Now               func() time.Time
+	UUIDReader        io.Reader
 }
 
 type RunSnapshot struct {
@@ -1134,6 +1135,13 @@ func (i *Indexer) embed(ctx context.Context, outputs map[string]core.IndexedFile
 		}
 		return []string{"embedding model is unavailable"}, pending, nil
 	}
+	// Bound the whole pass, including waiting for the shared Ollama client.
+	// Keep the publication context alive for lexical rows and pending work.
+	if i.cfg.BoundedEmbeddings {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+	}
 	for start := 0; start < len(missing); start += embeddingBatchSize {
 		end := min(start+embeddingBatchSize, len(missing))
 		texts := make([]string, end-start)
@@ -1141,6 +1149,9 @@ func (i *Indexer) embed(ctx context.Context, outputs map[string]core.IndexedFile
 			texts[offset] = outputs[ref.path].Chunks[ref.index].Content
 		}
 		embeddings, err := i.cfg.Embedder.Embed(ctx, texts)
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		if err != nil || len(embeddings) != len(texts) {
 			warning := "embedding unavailable"
 			if err != nil {
