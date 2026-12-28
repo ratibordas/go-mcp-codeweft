@@ -182,3 +182,25 @@ A snapshot exposed a false positive in a JS test file. Recovery and coverage now
 ## Automatic spec context
 
 The typed workspace integration test checks a two-repository change with a third repository excluded. The test covers a dynamic inferred handler, local call sites, a real test, changed routing, budget pressure, invalid selections, repeatability, no source excerpts and zero requests to a configured local ranker. An initial parser warning exposed a cold-start issue. A degraded index without pending files now provides verified locations while still failing freshness.
+
+The final build also passed public workspace fixtures, concurrent clients and a real parsed cross-project contract. A race-enabled run exposed a crash in the deprecated tree-sitter cancellation callback. Both users now check cancellation synchronously before and after each bounded parse. This can delay cancellation until the current parse finishes. Repeated parser shutdown tests and the full race-enabled integration suite passed on disposable ClickHouse, alongside unit tests, vet and strict OpenSpec validation.
+
+The call reuses workspace change search, coverage and file verification. It issues no per-origin database search. The traversal uses the active graphs and shared request slots outside writer gates. No new tables, migration, transaction or pre-deploy data operations are required. Enable the tool in workspace clients after upgrading the server. Older clients retain search and impact, which also provide a rollback path.
+
+### Private comparison
+
+Five runs per client and mode on the same two fixed source slices yielded 50 drafts. All runs used direct retrieval or local file reads, without a local model. The prompt supplied no decision symbols. The ranking was developed using this task, so the results describe a repeated workload.
+
+| Mode | Supported facts / 100 | Input plus output | After subtracting cached input | MCP calls |
+|---|---:|---:|---:|---:|
+| Local reads | 57 | 1,435,757 | 180,227 | 0 |
+| Search and impact | 51 | 2,035,738 | 195,979 | 25 |
+| Automatic walk | 73 | 1,321,615 | 163,590 | 10 |
+| Walk with reading guidance | 75 | 1,571,256 | 168,245 | 13 |
+| Final tool with query alias | 75 | 1,459,044 | 157,559 | 10 |
+
+The final requests succeeded once per draft. Nine returned both an inferred HTTP link and a grouping hint. Seven drafts cited the grouping declaration, up from zero with local reads. All ten responses warned of structural gaps. The manually scored total falls to 70 when discarding one draft with file-only references and to 62 when also discarding a different draft over the tool limit. Usage includes all attempts. Only one final draft met the complete rubric within budget. The benchmark therefore withholds a quality-gated savings estimate.
+
+Across the final five runs per client, one client gained five supported facts and used 15.2% fewer total tokens than local reads. The other gained thirteen but used 23.0% more. The combined total increased 1.6% while the total excluding cached input fell 12.6%. These figures do not measure subscription cost.
+
+All ten recorded calls reproduced after the cancellation fix with identical text, structured data excluding timings, and status. Thirty warm repeats of one fixed request yielded identical output with a median of 305.5 ms and nearest-rank p95 of 355 ms. This is a single-machine observation. Private prompts, identifiers, graphs and transcripts remain outside the project.
