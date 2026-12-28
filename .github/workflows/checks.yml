@@ -1,0 +1,53 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./...
+      - run: go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate active OpenSpec changes
+        env:
+          OPENSPEC_TELEMETRY: '0'
+        run: npx --yes @fission-ai/openspec@2.4.1 validate --changes --strict
+
+  integration:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.8.1.2041
+        env:
+          CLICKHOUSE_DB: cwtest
+          CLICKHOUSE_USER: runner
+          CLICKHOUSE_PASSWORD: disposable
+        ports:
+          - 9000/tcp
+        options: >-
+          --health-cmd "clickhouse-client --user runner --password disposable --query 'SELECT 1'"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise public fixtures against disposable ClickHouse
+        env:
+          CODEWEFT_TEST_CLICKHOUSE_DSN: clickhouse://runner:disposable@127.0.0.1:${{ job.services.clickhouse.ports[9000] }}/cwtest
+        run: go test -count=1 -p 1 -race -tags integration ./...
