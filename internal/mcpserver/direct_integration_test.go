@@ -16,7 +16,53 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/benchmark"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
+
+func TestMixedProjectRestartKeepsCurrentParsers(t *testing.T) {
+	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("disposable database required")
+	}
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"server.go":               "package server\nfunc Open() {}\n",
+		"package.json":            "{}",
+		"client.js":               "export function load() {}\n",
+		"app/api/orders/route.ts": "export function GET() {}\n",
+		"guide.md":                "# Guide\n",
+	})
+	cfg, err := config.Load([]string{"--project", root}, func(k string) (string, bool) {
+		v, ok := map[string]string{"CODEWEFT_MODE": "direct", "CODEWEFT_CLICKHOUSE_DSN": dsn}[k]
+		return v, ok
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []indexer.Mode{indexer.Full, indexer.Delta} {
+		a, err := app.Open(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer a.Close()
+			if want == indexer.Delta {
+				defer a.Purge(context.Background())
+			}
+			if a.InitialMode != want {
+				t.Fatalf("startup chose %v, want %v", a.InitialMode, want)
+			}
+			server, client := connectTestServer(t, a.Agent, nil)
+			defer server.Close()
+			defer client.Close()
+			var sync core.SyncResult
+			callTool(t, client, "refresh_index", map[string]any{"mode": string(a.InitialMode)}, &sync)
+			if sync.Generation != 1 || want == indexer.Delta && sync.Changed != 0 {
+				t.Fatalf("unexpected refresh %+v", sync)
+			}
+		}()
+	}
+}
 
 func TestOfflineChangeCoverage(t *testing.T) {
 	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")

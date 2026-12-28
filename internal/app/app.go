@@ -151,7 +151,8 @@ func initialMode(manifest map[string]core.FileState) indexer.Mode {
 		return indexer.Full
 	}
 	for _, file := range manifest {
-		if file.ParserVersion != project.ParserVersion {
+		expected := project.File{Kind: file.Kind, Language: file.Language}
+		if file.ParserVersion != expected.ParserVersion() {
 			return indexer.Full
 		}
 	}
