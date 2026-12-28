@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
@@ -114,11 +115,14 @@ func (s specScope) label(c core.Candidate) core.Candidate {
 func (ws *Workspace) walkSpec(ctx context.Context, scopes []specScope, hits []core.Evidence, terms []string, p *specPack) {
 	seeds := make([][]core.Candidate, len(scopes))
 	var tests, other []core.Candidate
+	var models []string
+	local := make([][]core.Evidence, len(scopes))
+	hints := make(map[string]core.Candidate)
 	for i, s := range scopes {
 		if s.graph == nil {
 			continue
 		}
-		var local []core.Evidence
+
 		haveTest := false
 		for _, h := range hits {
 			if h.RepositoryID != s.repo.id || h.Type != "code" || h.Symbol == "" || h.Role == "mock" || h.Role == "test_setup" || h.Resolution == "inferred" || h.Resolution == "unresolved" {
@@ -138,12 +142,35 @@ func (ws *Workspace) walkSpec(ctx context.Context, scopes []specScope, hits []co
 			if testLocation(h.Path) {
 				continue
 			}
-			local = append(local, h)
+			local[i] = append(local[i], h)
 			other = append(other, s.label(c))
 		}
-		list, cut := s.graph.SpecSeeds(ctx, terms, local, testLocation)
+		list, cut := s.graph.SpecSeeds(ctx, terms, local[i], testLocation)
 		seeds[i] = list
+		if len(list) > 0 {
+			if m, ok := s.graph.ModelHint(list[0]); ok && !testLocation(m.Path) {
+				hints[s.repo.id] = m
+				name := m.Symbol[strings.LastIndex(m.Symbol, ".")+1:]
+				models = append(models, strings.ToLower(name))
+			}
+		}
 		p.out.Budget.Truncated = p.out.Budget.Truncated || cut
+	}
+	if len(models) > 0 {
+		for i, s := range scopes {
+			if s.graph == nil {
+				continue
+			}
+			updated, _ := s.graph.SpecSeeds(ctx, terms, local[i], testLocation, models...)
+			if _, keep := hints[s.repo.id]; !keep {
+				seeds[i] = updated
+				continue
+			}
+			primary := seeds[i][0]
+			// Keep the source of the model hint even if its consumers outrank it.
+			updated = slices.DeleteFunc(updated, func(c core.Candidate) bool { return c.ID == primary.ID })
+			seeds[i] = append([]core.Candidate{primary}, updated[:min(3, len(updated))]...)
+		}
 	}
 	type branch struct {
 		ref       string
@@ -168,6 +195,9 @@ func (ws *Workspace) walkSpec(ctx context.Context, scopes []specScope, hits []co
 				continue
 			}
 			var adjacent []core.Candidate
+			if m, ok := hints[s.repo.id]; ok && rank == 0 {
+				adjacent = append(adjacent, s.label(m))
+			}
 			for _, peer := range scopes {
 				if peer.repo == s.repo || peer.graph == nil {
 					continue
@@ -185,7 +215,13 @@ func (ws *Workspace) walkSpec(ctx context.Context, scopes []specScope, hits []co
 				}
 				adjacent = append(adjacent, s.label(m))
 			}
-			slices.SortStableFunc(adjacent, func(a, b core.Candidate) int { return cmp.Compare(priority(b), priority(a)) })
+			// Prefer verified call sites over incidental imports and type references.
+			slices.SortStableFunc(adjacent, func(a, b core.Candidate) int {
+				if diff := cmp.Compare(priority(b), priority(a)); diff != 0 {
+					return diff
+				}
+				return cmp.Compare(b.CallLine, a.CallLine)
+			})
 			if len(adjacent) > 16 {
 				adjacent = adjacent[:16]
 				p.out.Budget.Truncated = true
@@ -215,12 +251,18 @@ func priority(c core.Candidate) int {
 		return 9
 	case c.Flow == "group_key":
 		return 8
+	case c.Relation == "file_model":
+		return 7
 	case c.Relation == "http_candidate" || c.Resolution == "manual":
 		return 7
 	case testLocation(c.Path):
 		return 1
-	case c.Flow != "":
+	case c.Type == "class" && strings.HasPrefix(c.Flow, "returns_to:"):
 		return 6
+	case c.Type == "method" && c.CallLine > 0 && strings.HasPrefix(c.Flow, "receives_from:"):
+		return 6
+	case c.Flow != "":
+		return 5
 	case c.CallLine > 0 && c.Direction == graph.Upstream:
 		return 5
 	case c.CallLine > 0:

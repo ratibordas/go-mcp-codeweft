@@ -43,3 +43,29 @@ func TestSpecSeeds(t *testing.T) {
 		slices.Reverse(units)
 	}
 }
+
+func TestSpecWorkflowExpansion(t *testing.T) {
+	origin := core.Candidate{Path: "charge.py", Language: "python", FileHash: "x"}
+	file := core.CodeUnit{ID: "f", Kind: "file", Path: "charge.py", FileHash: "x", Source: "Order.objects.get()\nOrder.objects.filter()"}
+	model := core.CodeUnit{ID: "m", Kind: "class", Path: "models.py", Name: "Order"}
+	g := New([]core.CodeUnit{file, model}, nil)
+	hint, ok := g.ModelHint(origin)
+	if !ok || hint.Symbol != "Order" || hint.Resolution != "inferred" || hint.Relation != "file_model" {
+		t.Fatal(hint)
+	}
+	for _, body := range []string{"Order.objects.get()", "Order.objects.get()\nOrder.objects.filter()\nLine.objects.get()\nLine.objects.get()"} {
+		file.Source = body
+		if _, ok := New([]core.CodeUnit{file, model}, nil).ModelHint(origin); ok {
+			t.Fatal(body)
+		}
+	}
+	web := New([]core.CodeUnit{
+		{ID: "u", Name: "getWorkspaceUser", Kind: "function", Path: "users.ts", StartLine: 1},
+		{ID: "c", Name: "Orders", Kind: "component", Path: "ui/pages/Orders/Orders.tsx", StartLine: 1},
+		{ID: "a", Name: "cancel", Language: "typescript", Kind: "function", Source: "function cancel(){return api.post('/orders')}", Path: "api.ts", StartLine: 1},
+	}, nil)
+	got, _ := web.SpecSeeds(t.Context(), []string{"workspace", "user", "charge"}, nil, func(string) bool { return false }, "order")
+	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
+		t.Fatal(got)
+	}
+}
