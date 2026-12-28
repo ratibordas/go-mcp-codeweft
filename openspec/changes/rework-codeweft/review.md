@@ -160,3 +160,7 @@ The review fixes cover generation and mounted source freshness, declaration owne
 - In a separate spec exercise, a short selection reduced uncached host usage on two clients in one pass, but it started from known decision points. Autonomous MCP results varied by model. Callers and error behavior still required manual review. Two different builds and task orders are insufficient for the five-run gate. No production or subscription savings claim follows.
 
 Before upgrade, drain writers and refresh changed Python and script parsers in delta mode. Budget for rereading all affected modules. The active project writer lock remains in force. Status reads no longer hold the graph construction or startup database wait. No schema migration, transaction or new long-lived worker is required. On rollback remove optional handler mappings, restore the previous binary and refresh the old parsers. Existing snapshots require regeneration. CI was exercised locally, hosted execution and production load remain open.
+
+## Workspace navigation
+
+The public MCP integration fixtures exercise sibling aliases, repeated directory names, identical files across repositories, mismatched origins and a 256-token location budget. Non-sibling roots omit read paths. These checks run in direct mode without an inference provider.

@@ -136,8 +136,9 @@ func (ws *Workspace) impact(ctx context.Context, ids []string, origin string, re
 			state.State = "pending"
 			continue
 		}
-		if !hashes {
-			for j := range locations {
+		for j := range locations {
+			locations[j].ReadPath = r.readPath(locations[j].Path)
+			if !hashes {
 				locations[j].FileHash = ""
 			}
 		}

@@ -73,10 +73,12 @@ func roleFor(c core.Candidate, source string) string {
 func budgetChange(result core.ContextResult, requested int, unverified map[string]string) core.ContextResult {
 	// Reserve the first available location for each role before repetitions.
 	seen := map[string]bool{}
+	repos := map[string]bool{}
 	var other []core.Evidence
 	var first []core.Evidence
 	for _, e := range result.Evidence {
-		if e.Role != "" && !seen[e.Role] {
+		if e.Role != "" && !seen[e.Role] || e.RepositoryID != "" && !repos[e.RepositoryID] {
+			repos[e.RepositoryID] = true
 			first = append(first, e)
 			seen[e.Role] = true
 		} else {

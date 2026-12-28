@@ -46,3 +46,8 @@
 - [x] 8.2 Replay workspace snapshots, compare file edits, check short selections and trace explicitly reviewed dynamic handlers.
 - [x] 8.3 Compare graph builds and verify status can be read while startup waits on storage.
 - [ ] 8.4 Complete the release matrix and confirm CI on hosted runners before promotion.
+
+## 9. Workspace navigation and review
+
+- [x] 9.1 Verify sibling read paths, duplicate names, origin isolation, and bounded ranking via MCP.
+- [ ] 9.2 Check retained evidence across selected repositories, expose missing verification steps and repeat the blind draft comparison.

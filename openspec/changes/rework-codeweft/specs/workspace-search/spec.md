@@ -42,3 +42,17 @@ The workspace SHALL distinguish direct, indirect, inferred and manually mapped d
 
 - **WHEN** a second hop is reached through a possible options hook
 - **THEN** impact exposes the distance and preserves uncertainty instead of asserting a direct call
+
+### Requirement: Sibling checkout navigation
+
+The workspace SHALL distinguish filesystem read paths from repository-relative MCP scopes without disclosing absolute paths or granting access to another root.
+
+#### Scenario: Directory repeated inside checkout
+
+- **WHEN** sibling checkouts contain the same path and the directory name differs from the configured ID
+- **THEN** search and impact include the directory-prefixed read path and preserve the complete original path, even when a component repeats
+
+#### Scenario: Wrong origin
+
+- **WHEN** a read path belongs to another selected repository or contains traversal
+- **THEN** the server rejects it without switching repositories

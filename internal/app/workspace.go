@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,11 +29,12 @@ type Workspace struct {
 }
 
 type repository struct {
-	id   string
-	cfg  config.Config
-	dir  os.FileInfo
-	gate chan struct{}
-	app  *App
+	id        string
+	directory string
+	cfg       config.Config
+	dir       os.FileInfo
+	gate      chan struct{}
+	app       *App
 }
 
 var validID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
@@ -93,6 +95,7 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 		cfg.SCIPPath = entry.SCIP
 		ws.projects[entry.ID] = &repository{id: entry.ID, cfg: cfg, dir: info, gate: make(chan struct{}, 1)}
 	}
+	setSiblingDirectories(ws.projects)
 	if len(spec.Contracts) > 128 {
 		return nil, errors.New("too many workspace contracts")
 	}
@@ -103,6 +106,42 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 	}
 	ws.contracts = spec.Contracts
 	return ws, nil
+}
+
+// Only expose unambiguous sibling paths. Repository IDs are aliases, not directories.
+func setSiblingDirectories(projects map[string]*repository) {
+	var parent string
+	for _, r := range projects {
+		root := r.cfg.ProjectRoot
+		dir := filepath.Base(root)
+		if !fs.ValidPath(dir) || dir == "." || strings.ContainsAny(dir, "\\:") {
+			return
+		}
+		if parent != "" && parent != filepath.Dir(root) {
+			return
+		}
+		parent = filepath.Dir(root)
+	}
+	for _, r := range projects {
+		r.directory = filepath.Base(r.cfg.ProjectRoot)
+	}
+}
+
+func (r *repository) readPath(p string) string {
+	if r.directory == "" || p == "" {
+		return ""
+	}
+	return r.directory + "/" + p
+}
+
+// RepositoryPath translates a returned read_path without changing authority.
+func (ws *Workspace) RepositoryPath(id, readPath string) (string, error) {
+	r := ws.projects[id]
+	dir, p, ok := strings.Cut(readPath, "/")
+	if r == nil || r.directory == "" || !ok || dir != r.directory || !fs.ValidPath(p) || p == "." || strings.ContainsAny(p, "\\:\x00") || p != strings.TrimSpace(p) {
+		return "", errors.New("copy read_path from the origin repository or use its exact repository-relative path")
+	}
+	return p, nil
 }
 
 func nested(root, other string) bool {
@@ -298,12 +337,14 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 			if rank < len(part.Evidence) {
 				e := part.Evidence[rank]
 				e.RepositoryID, e.Generation = projects[i].id, part.Freshness.Generation
+				e.ReadPath = projects[i].readPath(e.Path)
 				out.Evidence = append(out.Evidence, e)
 			}
 		}
 	}
 	if len(parts) > 1 {
 		retrieval.PrioritizeWorkspace(req.Question, out.Evidence)
+		reserveRepositories(out.Evidence)
 	}
 	for i := range out.Evidence {
 		e := &out.Evidence[i]
@@ -311,4 +352,19 @@ func (ws *Workspace) Search(ctx context.Context, ids []string, req core.SearchRe
 	}
 	out.Timing.Total = time.Since(start)
 	return agent.BudgetContext(out, requested, change, gaps), ctx.Err()
+}
+
+// Keep the first hit from each selected repository before repeated hits.
+func reserveRepositories(items []core.Evidence) {
+	seen := map[string]bool{}
+	n := 0
+	for i, e := range items {
+		if seen[e.RepositoryID] {
+			continue
+		}
+		seen[e.RepositoryID] = true
+		copy(items[n+1:i+1], items[n:i])
+		items[n] = e
+		n++
+	}
 }

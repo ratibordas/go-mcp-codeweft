@@ -50,6 +50,7 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
+	ReadPath     string  `json:"read_path,omitempty"`
 	Hops         int     `json:"hops,omitempty"`
 	CallLine     uint32  `json:"call_line,omitempty"`
 	RepositoryID string  `json:"repository_id,omitempty"`
@@ -156,6 +157,7 @@ type RetrievalResult struct {
 }
 
 type Evidence struct {
+	ReadPath     string `json:"read_path,omitempty"`
 	RepositoryID string `json:"repository_id,omitempty"`
 	Generation   uint64 `json:"generation,omitempty"`
 	FileHash     string `json:"file_hash,omitempty"`

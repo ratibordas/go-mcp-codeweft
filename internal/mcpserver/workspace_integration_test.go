@@ -82,6 +82,51 @@ func expectRefusal(t *testing.T, client *mcp.ClientSession, name string, args ma
 	}
 }
 
+func TestWorkspaceNavigation(t *testing.T) {
+	parent := t.TempDir()
+	roots := map[string]string{"server": filepath.Join(parent, "api"), "client": filepath.Join(parent, "web")}
+	for _, root := range roots {
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		sourceFiles(t, root, map[string]string{"api/same.ts": "export function target(){}\nexport function second(){target()}\n"})
+	}
+	client := workspaceClient(t, roots)
+	ids := []string{"client", "server"}
+	var result core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": ids, "question": "target", "max_tokens": 256}, &result)
+	if len(result.Evidence) < 2 || result.Budget.Used > 256 || result.Evidence[0].RepositoryID == result.Evidence[1].RepositoryID {
+		t.Fatalf("coverage %+v", result)
+	}
+	for _, e := range result.Evidence {
+		want := filepath.Base(roots[e.RepositoryID]) + "/api/same.ts"
+		if e.ReadPath != want || e.Path != "api/same.ts" {
+			t.Fatal(e)
+		}
+		args := map[string]any{"repository_ids": ids, "origin_repository_id": e.RepositoryID, "direction": "both", "depth": 1, "read_path": e.ReadPath}
+		var r core.ImpactResult
+		callTool(t, client, "impact_analysis", args, &r)
+		if r.Origin.Path != e.Path || r.Origin.ReadPath != want || r.Origin.RepositoryID != e.RepositoryID {
+			t.Fatal(r)
+		}
+		args["origin_repository_id"] = map[string]string{"client": "server", "server": "client"}[e.RepositoryID]
+		expectRefusal(t, client, "impact_analysis", args)
+		args["origin_repository_id"] = e.RepositoryID
+		args["path"] = e.Path
+		expectRefusal(t, client, "impact_analysis", args)
+		delete(args, "path")
+		for _, bad := range []string{"other/api/same.ts", "api/../web/api/same.ts", "/tmp/private.ts", "api//same.ts", "api/./same.ts"} {
+			args["read_path"] = bad
+			expectRefusal(t, client, "impact_analysis", args)
+		}
+	}
+	var single core.ImpactResult
+	callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"server"}, "origin_repository_id": "server", "symbol": "target", "direction": "upstream", "depth": 1}, &single)
+	if len(single.Matches) == 0 || single.Matches[0].ReadPath != "api/api/same.ts" {
+		t.Fatal(single)
+	}
+}
+
 func TestWorkspaceSCIP(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{"a.ts": "export function readValue(){return 1}\n", "b.ts": "import {readValue} from './a';\nexport function pass(){return readValue}\n"}
