@@ -169,7 +169,7 @@ func (c Config) Validate() error {
 func defaults(root string) Config {
 	return Config{
 		Mode: "legacy", ProjectRoot: root,
-		ClickHouse: ClickHouse{DSN: "clickhouse://localhost:9000/codeweft", User: "default"},
+		ClickHouse: ClickHouse{DSN: "clickhouse://localhost:9000/codeweft"},
 		Ollama: Ollama{
 			BaseURL: "http://localhost:11434", GenerationModel: "qwen3.6:35b-a3b-q4_K_M", EmbeddingModel: "qwen3-embedding:0.6b",
 			ContextTokens: 65536, MaxOutputTokens: 8192, EmbeddingDimensions: 1024, EmbeddingBatch: 16,

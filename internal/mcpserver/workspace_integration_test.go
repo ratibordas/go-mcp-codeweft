@@ -302,6 +302,9 @@ func TestWorkspaceRechecksAfterSlowPeer(t *testing.T) {
 		}
 		var status app.IndexReport
 		callTool(t, client, "index_status", map[string]any{"repository_ids": []string{"a"}}, &status)
+		if len(status.Repositories) != 1 || status.Repositories[0].Status == nil {
+			t.Fatalf("missing repository status: %+v", status)
+		}
 		if status.Repositories[0].Status.ActiveGeneration > 0 {
 			break
 		}

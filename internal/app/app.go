@@ -169,13 +169,20 @@ func initialMode(manifest map[string]core.FileState) indexer.Mode {
 func clickHouseDSN(cfg config.ClickHouse) (string, error) {
 	parsed, err := url.Parse(cfg.DSN)
 	if err != nil {
-		return "", fmt.Errorf("parse ClickHouse DSN: %w", err)
+		return "", fmt.Errorf("invalid ClickHouse DSN")
 	}
 	if cfg.User != "" || cfg.Password != "" {
 		if cfg.Password == "" {
 			parsed.User = url.User(cfg.User)
 		} else {
-			parsed.User = url.UserPassword(cfg.User, cfg.Password)
+			user := cfg.User
+			if user == "" {
+				user = parsed.User.Username()
+			}
+			if user == "" {
+				user = "default"
+			}
+			parsed.User = url.UserPassword(user, cfg.Password)
 		}
 	}
 	return parsed.String(), nil
