@@ -57,7 +57,7 @@ func TestOfflineSpecCommand(t *testing.T) {
 	for p, content := range map[string]string{
 		template:                          "# Custom layout\n\nKeep the HTTP response unchanged.\n",
 		evidence:                          `{"evidence":[{"type":"code","path":"service.go","symbol":"Confirm","start_line":1,"end_line":1}]}`,
-		filepath.Join(root, "service.go"): "func Confirm() {}",
+		filepath.Join(root, "service.go"): "package api; func Confirm() {}",
 	} {
 		if err := os.WriteFile(p, []byte(content), 0600); err != nil {
 			t.Fatal(err)

@@ -34,38 +34,53 @@ func (e Evidence) MatchesRange(lines []string) bool {
 	}
 	tokens := strings.FieldsFunc(body, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := e.Symbol[strings.LastIndex(e.Symbol, ".")+1:]
-	if slices.Contains(tokens, name) {
-		return true
+	if !strings.HasSuffix(e.Path, ".go") {
+		return slices.Contains(tokens, name)
 	}
-	if !strings.HasSuffix(e.Path, ".go") || len(tokens) == 0 {
+	if len(tokens) == 0 {
 		return false
 	}
-	// Focused registrations and wiring cite statements inside the declaration.
-	// Use the syntax tree to bound them to the named function or method.
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, e.Path, strings.Join(lines, "\n"), parser.SkipObjectResolution)
 	if err != nil {
 		return false
 	}
+	owns := func(n ast.Node, owner, id string) bool {
+		return (e.Symbol == id || e.Symbol == owner+"."+id) &&
+			set.PositionFor(n.Pos(), false).Line <= int(e.StartLine) &&
+			int(e.EndLine) <= set.PositionFor(n.End(), false).Line
+	}
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != name || fn.Body == nil {
-			continue
-		}
 		owner := file.Name.Name
-		if fn.Recv != nil {
-			if len(fn.Recv.List) != 1 {
-				continue
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv != nil {
+				if len(d.Recv.List) != 1 {
+					continue
+				}
+				receiver := strings.TrimPrefix(types.ExprString(d.Recv.List[0].Type), "*")
+				base, _, _ := strings.Cut(receiver, "[")
+				owner += "." + base
 			}
-			receiver := strings.TrimPrefix(types.ExprString(fn.Recv.List[0].Type), "*")
-			base, _, _ := strings.Cut(receiver, "[")
-			owner += "." + base
-		}
-		if e.Symbol != name && e.Symbol != owner+"."+name {
-			continue
-		}
-		if set.PositionFor(fn.Body.Pos(), false).Line <= int(e.StartLine) && int(e.EndLine) <= set.PositionFor(fn.Body.End(), false).Line {
-			return true
+			// Wiring evidence can be a statement inside the named function.
+			if owns(d, owner, d.Name.Name) {
+				return true
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch v := spec.(type) {
+				case *ast.TypeSpec:
+					if owns(v, owner, v.Name.Name) {
+						return true
+					}
+				case *ast.ValueSpec:
+					for _, id := range v.Names {
+						if owns(v, owner, id.Name) {
+							return true
+						}
+					}
+				}
+			}
 		}
 	}
 	return false

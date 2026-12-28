@@ -55,7 +55,7 @@ func TestFrozenSuitesAgainstGoDeclarations(t *testing.T) {
 
 func TestRunRejectsShortAnswersWithoutTheConsumer(t *testing.T) {
 	root := t.TempDir()
-	const source = "func Send() {}\nfunc Receive() {}\n"
+	const source = "package example; func Send() {}\nfunc Receive() {}\n"
 	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestRunRejectsShortAnswersWithoutTheConsumer(t *testing.T) {
 
 func TestRoleRequiresMatchingLocation(t *testing.T) {
 	root := t.TempDir()
-	const source = "func Send() {}\n"
+	const source = "package example; func Send() {}\n"
 	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}

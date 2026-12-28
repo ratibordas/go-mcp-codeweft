@@ -27,6 +27,7 @@ func TestSyntheticAndFocusedCitations(t *testing.T) {
 		"app/api/orders/route.ts":   "export function GET() { return 'POST' }\nexport function POST() {}\n",
 		"app/api/[id]/route.ts":     "export { read as GET } from './routes'\n",
 		"src/app/(public)/page.tsx": "export default function Page() {}\n",
+		"methods.go":                "package api\ntype Store[T any] struct{}\nfunc (s *Store[T]) Save() {}\nfunc Wire() { Register() }\n",
 		"api.go":                    "package api\nfunc Register() {\n  orders.GET(\"/orders\", orders.List)\n}\nfunc Other() {\n  invoices.GET(\"/invoices\", invoices.List)\n}\n",
 		"app_test.go":               "package api\nfunc newFixture() {\n  orders.NewService()\n}\n",
 	} {
@@ -49,6 +50,10 @@ func TestSyntheticAndFocusedCitations(t *testing.T) {
 		{"app/api/orders/route.ts", "GET /api/invoices", 1, false},
 		{"app/api/[id]/route.ts", "GET /api/[id]", 1, true},
 		{"src/app/(public)/page.tsx", "GET /", 1, true},
+		{"methods.go", "api.Store.Save", 3, true},
+		{"methods.go", "api.OtherStore.Save", 3, false},
+		{"methods.go", "other.Store.Save", 3, false},
+		{"methods.go", "api.Register", 4, false},
 		{"api.go", "api.Register", 3, true},
 		{"api.go", "api.Register", 6, false},
 		{"app_test.go", "api.newFixture", 3, true},
@@ -70,7 +75,7 @@ func TestSyntheticAndFocusedCitations(t *testing.T) {
 func TestManualFallbackAndPendingChecks(t *testing.T) {
 	root := t.TempDir()
 	for _, p := range []string{"service.go", "pending.go", "secret.go"} {
-		if err := os.WriteFile(filepath.Join(root, p), []byte("func Confirm() {}\n"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, p), []byte("package api; func Confirm() {}\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
