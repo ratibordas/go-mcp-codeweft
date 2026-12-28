@@ -48,6 +48,10 @@ In direct or rerank mode, set `CODEWEFT_CODE_VECTORS=ollama` and `CODEWEFT_CODE_
 
 Each refresh or search can fill up to 256 missing code vectors in batches of 16. Repeat a delta refresh while `code vectors pending` appears. Check the model, revision and dimensions if the warning persists. A full refresh also cleans up obsolete symbol hashes. Unset `CODEWEFT_CODE_VECTORS` and restart to disable code embeddings. Drain existing writers before upgrading or rolling back. Clients must share a local filesystem with working advisory locks. See [measurements](openspec/changes/rework-codeweft/review.md#stage-4-verification) before enabling this on a large checkout.
 
+## Graph updates
+
+Use [incremental refresh, personalized PageRank and optional SCIP references](docs/integrations/graph.md) for direct evidence. Check the running build with `codeweft version`. A user and password embedded in `CODEWEFT_CLICKHOUSE_DSN` are preserved unless the corresponding environment overrides are set. An explicit user replaces the credential pair.
+
 ## Optional ranking and client profiles
 
 In rerank mode, set `CODEWEFT_EMBEDDINGS=ollama` to include Markdown vectors. Query embedding has two seconds and all document batches in a refresh share four seconds. If either expires, text search remains available and missing document vectors can be retried by a delta refresh.
