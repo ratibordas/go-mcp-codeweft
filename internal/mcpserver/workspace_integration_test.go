@@ -483,3 +483,38 @@ func TestWorkspaceInferredHTTP(t *testing.T) {
 	sourceFiles(t, api, map[string]string{"urls.py": "router.register('other', OrderViewSet)\n"})
 	check("web", "update", "downstream", "")
 }
+
+func TestWorkspaceFlow(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"orders.py": "class Batch:\n    def key(self, row): return row.account\n    def add(self, row):\n        k = self.key(row)\n        return self.groups.get(k)\n\ndef collect(row):\n    bucket = Batch()\n    bucket.add(row)\n",
+		"values.ts": "function build(){return 1}\nfunction persist(n:number){}\nexport function run(){const data=build();const copy=data;persist(copy)}\nexport function reset(){let data=build();data=0;persist(data)}",
+	})
+	client := workspaceClient(t, map[string]string{"api": root})
+	get := func(symbol string, depth int, dir string) map[string]string {
+		var r core.ImpactResult
+		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"api"}, "origin_repository_id": "api", "symbol": symbol, "depth": depth, "direction": dir}, &r)
+		flows := map[string]string{}
+		for _, m := range r.Matches {
+			if m.Flow != "" {
+				flows[m.Symbol] = m.Flow
+			}
+			if m.Relation == "data_flow" && (m.Resolution != "inferred" || m.CallLine != 0) {
+				t.Fatal(m)
+			}
+		}
+		return flows
+	}
+	if m := get("collect", 2, "downstream"); m["orders.Batch.key"] != "group_key" || m["orders.Batch.add"] != "receiver" {
+		t.Fatal(m)
+	}
+	if m := get("collect", 1, "downstream"); m["orders.Batch.key"] != "" {
+		t.Fatal(m)
+	}
+	if m := get("run", 1, "both"); m["build"] != "returns_to:persist" || m["persist"] != "receives_from:build" {
+		t.Fatal(m)
+	}
+	if len(get("reset", 1, "both"))+len(get("run", 1, "upstream")) != 0 {
+		t.Fatal("spurious flow")
+	}
+}

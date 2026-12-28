@@ -74,3 +74,12 @@ Workspace impact SHALL label inferred method and path matches separately from op
 
 - **WHEN** an interpolated TypeScript request matches a DRF action or unique OpenAPI operation
 - **THEN** impact can show the peer in both directions while preserving the missing contract check
+
+### Requirement: Data flow evidence
+
+Workspace impact SHALL expose bounded local value-flow hints while preserving direct call provenance.
+
+#### Scenario: Data flow evidence
+
+- **WHEN** a function result reaches another call or is used as a mapping key
+- **THEN** downstream impact identifies the producer or receiver within the requested depth and added heuristic links cannot satisfy direct call checks

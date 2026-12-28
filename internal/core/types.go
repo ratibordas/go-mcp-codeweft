@@ -50,6 +50,7 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
+	Flow         string  `json:"flow,omitempty"`
 	ReadPath     string  `json:"read_path,omitempty"`
 	Hops         int     `json:"hops,omitempty"`
 	CallLine     uint32  `json:"call_line,omitempty"`

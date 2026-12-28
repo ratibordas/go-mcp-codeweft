@@ -125,6 +125,9 @@ func (ws *Workspace) impact(ctx context.Context, ids []string, origin string, re
 		var items []core.Candidate
 		if i == source {
 			items = append([]core.Candidate{local.Origin}, local.Matches...)
+			if req.Direction != graph.Upstream {
+				items = mergeFlow(items, projGraph(r).FlowHints(ctx, local.Origin, req.Depth))
+			}
 		} else {
 			items = ws.cross(projGraph(projects[source]), projGraph(r), origin, r.id, local.Origin, req.Direction)
 		}
@@ -189,4 +192,34 @@ func (ws *Workspace) cross(src, dst *graph.Graph, origin, peer string, c core.Ca
 	}
 	// Explicit mappings win when the same declaration is reached twice.
 	return append(matches, src.InferHTTP(dst, c, direction, ws.operations[peer], ws.operations[origin])...)
+}
+
+// Preserve stronger graph provenance and direct call sites on overlap.
+func mergeFlow(items, hints []core.Candidate) []core.Candidate {
+	if len(hints) == 0 {
+		return items
+	}
+	byID := map[string]int{}
+	for i, c := range items {
+		byID[c.ID] = i
+	}
+	for _, h := range hints {
+		if i, ok := byID[h.ID]; ok {
+			if items[i].Flow == "" || h.Flow == "group_key" {
+				items[i].Flow = h.Flow
+			}
+		} else {
+			byID[h.ID] = len(items)
+			items = append(items, h)
+		}
+	}
+	// Keep at most one key ahead of other neighbors in small responses.
+	for i, c := range items {
+		if i > 1 && c.Flow == "group_key" {
+			copy(items[2:i+1], items[1:i])
+			items[1] = c
+			break
+		}
+	}
+	return items
 }

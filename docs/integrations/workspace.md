@@ -66,3 +66,7 @@ Workspace impact can suggest a peer for common JS/TS HTTP calls using literal pa
 Set an optional absolute `openapi` file path on a provider repository in the operator workspace JSON. The server reads a local JSON or YAML document up to 4 MiB and 2,048 operations on startup. Restart after edits. External references are ignored. Only an operationId resolving to one function or method is eligible. No endpoint call is made.
 
 At most twelve inferred locations per selected peer are considered before verification and budgeting. A match is marked `http_candidate` and `inferred`. It never proves a contract. Existing explicit contracts keep priority. An inferred handler is distinct from the parsed route itself.
+
+## Local data flow
+
+For downstream or bidirectional impact, use depth 2 to follow a locally constructed receiver into a method and inspect its grouping logic. Python and JS/TS use tree-sitter to track simple assignments, copies, call arguments and key-producing functions. Look for `flow` values `returns_to:NAME`, `receives_from:NAME`, `receiver` and `group_key`. A hint on an existing direct call preserves that call's line and resolution. Added `data_flow` links are inferred. Flow hints do not guarantee runtime behavior, branch feasibility or the full propagation of aliases. Check the key and each transformation in source. Analysis is limited to 32 declarations, 256 KiB and twelve hints per impact.
