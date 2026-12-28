@@ -24,25 +24,27 @@ type Match struct {
 }
 
 type Graph struct {
-	fetchers    map[string][]string
-	routes      nextRoutes
-	unitsByID   map[string]core.CodeUnit
-	idsByPath   map[string][]string
-	idsByName   map[string][]string
-	idsBySymbol map[string][]string
-	out         map[string][]core.CodeEdge
-	in          map[string][]core.CodeEdge
+	routeSources map[string][]string
+	fetchers     map[string][]string
+	routes       nextRoutes
+	unitsByID    map[string]core.CodeUnit
+	idsByPath    map[string][]string
+	idsByName    map[string][]string
+	idsBySymbol  map[string][]string
+	out          map[string][]core.CodeEdge
+	in           map[string][]core.CodeEdge
 }
 
 func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	g := &Graph{
-		fetchers:    make(map[string][]string),
-		unitsByID:   make(map[string]core.CodeUnit, len(units)),
-		idsByPath:   make(map[string][]string),
-		idsByName:   make(map[string][]string),
-		idsBySymbol: make(map[string][]string),
-		out:         make(map[string][]core.CodeEdge),
-		in:          make(map[string][]core.CodeEdge),
+		routeSources: make(map[string][]string),
+		fetchers:     make(map[string][]string),
+		unitsByID:    make(map[string]core.CodeUnit, len(units)),
+		idsByPath:    make(map[string][]string),
+		idsByName:    make(map[string][]string),
+		idsBySymbol:  make(map[string][]string),
+		out:          make(map[string][]core.CodeEdge),
+		in:           make(map[string][]core.CodeEdge),
 	}
 	for _, unit := range units {
 		if unit.ID == "" {
@@ -93,6 +95,10 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 			continue
 		}
 		seen[key] = true
+		if edge.Relation == "route_source" {
+			g.routeSources[edge.SourceID] = append(g.routeSources[edge.SourceID], edge.TargetID)
+			continue
+		}
 		g.out[edge.SourceID] = append(g.out[edge.SourceID], edge)
 		g.in[edge.TargetID] = append(g.in[edge.TargetID], edge)
 	}
@@ -103,6 +109,20 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 		sort.Slice(g.in[id], func(i, j int) bool { return fullEdgeKey(g.in[id][i]) < fullEdgeKey(g.in[id][j]) })
 	}
 	return g
+}
+
+// CheckRouteSources keeps verification dependencies out of the call graph.
+func (g *Graph) CheckRouteSources(id string, check func(string, string) bool) bool {
+	if g == nil {
+		return false
+	}
+	for _, target := range g.routeSources[id] {
+		u, ok := g.unitsByID[target]
+		if !ok || !check(u.Path, u.FileHash) {
+			return false
+		}
+	}
+	return true
 }
 
 func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {

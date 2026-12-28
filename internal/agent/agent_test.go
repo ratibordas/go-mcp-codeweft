@@ -18,6 +18,36 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
 
+func TestPublicationChecksGenerationAndMountedRouteFiles(t *testing.T) {
+	root := t.TempDir()
+	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{}}
+	for path, source := range map[string]string{"main.py": "app.include_router(router)", "routes.py": "@router.get('/old')"} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		index.manifest[path] = fileState(path, ".py", []byte(source))
+	}
+	index.graph = graph.New([]core.CodeUnit{{ID: "child", Path: "routes.py", FileHash: index.manifest["routes.py"].Hash}}, []core.CodeEdge{{SourceID: "url", TargetID: "child", Relation: "route_source"}})
+	s := New(Config{Root: root, Index: index})
+	raw := core.RetrievalResult{Generation: 5, Candidates: []core.Candidate{{ID: "url", Path: "main.py", Language: "python", Type: "route", Symbol: "GET /old", FileHash: index.manifest["main.py"].Hash, StartLine: 1, EndLine: 1}}}
+	verify := func() (core.ContextResult, error) {
+		return s.VerifySearch(t.Context(), core.SearchRequest{}, raw, 1024)
+	}
+	if got, err := verify(); err != nil || len(got.Evidence) != 1 {
+		t.Fatalf("fresh: %+v %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "routes.py"), []byte("@router.get('/new')"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := verify(); err != nil || len(got.Evidence) != 0 || got.Freshness.State != "pending" {
+		t.Fatalf("stale: %+v %v", got, err)
+	}
+	index.generation++
+	if _, err := verify(); err == nil {
+		t.Fatal("accepted superseded generation")
+	}
+}
+
 func TestCommandsRunThroughModelAndReturnTypedResults(t *testing.T) {
 	t.Run("search_context", func(t *testing.T) {
 		root := t.TempDir()

@@ -116,6 +116,7 @@ func (s Snapshot) Parse(ctx context.Context, sources map[string][]byte, deleted 
 	routes := map[string][]route{}
 	for _, m := range modules {
 		for _, r := range m.routes {
+			r.module = m.name
 			routes[r.router] = append(routes[r.router], r)
 		}
 	}

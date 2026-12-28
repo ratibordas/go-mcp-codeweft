@@ -9,6 +9,7 @@ import (
 // A route either points to a handler or mounts a second set of routes.
 // Keep the original location at each level of an include.
 type route struct {
+	module                                   string
 	router, prefix, handler, include, method string
 	location                                 int
 }
@@ -183,12 +184,17 @@ func (m *module) linkRoutes(c catalog, routes map[string][]route) {
 		at := m.Units[start.location]
 		seen := map[string]bool{}
 		remaining := 512
+		var chain []string
 		var visit func(route, string, int)
 		visit = func(r route, prefix string, depth int) {
 			if depth > 16 || remaining == 0 || seen[r.router] {
 				return
 			}
 			remaining--
+			if depth != 0 {
+				chain = append(chain, moduleID+r.module)
+				defer func() { chain = chain[:len(chain)-1] }()
+			}
 			current := strings.TrimSuffix(prefix, "/") + r.prefix
 			if r.include != "" {
 				seen[r.router] = true
@@ -213,6 +219,9 @@ func (m *module) linkRoutes(c catalog, routes map[string][]route) {
 				unit.ID += "/" + current
 				unit.Name, unit.QualifiedName, unit.Kind = current, current, "route"
 				m.Units = append(m.Units, unit)
+				for _, dependency := range chain {
+					m.edge(unit.ID, dependency, "route_source", at.StartLine)
+				}
 			}
 			m.edge(unit.ID, target, "registers", at.StartLine)
 		}

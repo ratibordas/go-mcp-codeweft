@@ -18,6 +18,7 @@ import (
 // A request checks one manifest snapshot and reads each selected file once.
 // The root handle also contains symlink races during open.
 type verification struct {
+	index     Index
 	root      *os.Root
 	manifest  map[string]core.FileState
 	pending   map[string]bool
@@ -73,7 +74,12 @@ func (s *Service) verify(generation uint64, paths, pending []string) (*verificat
 		return nil, err
 	}
 	status := s.cfg.Index.Status()
+	if status.ActiveGeneration != generation {
+		root.Close()
+		return nil, errors.New("index generation changed; repeat the query")
+	}
 	v := &verification{root: root, manifest: s.cfg.Index.Manifest(), pending: map[string]bool{}, data: map[string]string{}, remaining: 32 << 20,
+		index:     s.cfg.Index,
 		freshness: core.Freshness{Generation: generation, State: status.State}}
 	for _, p := range slices.Concat(status.Pending, pending) {
 		if inScope(p, paths) {
@@ -125,11 +131,23 @@ func (v *verification) read(p string, state core.FileState) (string, bool) {
 	return content, true
 }
 
+func (v *verification) sourceCurrent(p, hash string) bool {
+	state, ok := v.manifest[p]
+	if !ok || state.Deleted || v.pending[p] || hash == "" || state.Hash != hash {
+		return false
+	}
+	_, ok = v.read(p, state)
+	return ok
+}
+
 func (v *verification) current(c core.Candidate) (string, bool) {
 	p := c.Path
 	clean, err := cleanPath(p)
 	state, ok := v.manifest[p]
 	if err != nil || clean != p || !ok || state.Deleted || v.pending[p] || state.Hash == "" || state.Hash != c.FileHash {
+		return "", false
+	}
+	if c.Language == "python" && c.Type == "route" && !v.index.Graph().CheckRouteSources(c.ID, v.sourceCurrent) {
 		return "", false
 	}
 	data, ok := v.read(p, state)
@@ -227,6 +245,9 @@ func (s *Service) VerifySearch(ctx context.Context, req core.SearchRequest, raw 
 		result.Evidence = append(result.Evidence, item)
 	}
 	result.Freshness = v.result()
+	if s.cfg.Index.Status().ActiveGeneration != raw.Generation {
+		return core.ContextResult{}, errors.New("index generation changed; repeat the query")
+	}
 	requested := requestedTokens(req.MaxTokens, s.cfg.MaxTokens)
 	return BudgetContext(result, requested, req.Intent == "change", unverified), nil
 }
@@ -269,6 +290,9 @@ func (s *Service) directImpact(ctx context.Context, req core.ImpactRequest, sink
 	}
 	fresh := v.result()
 	result.Freshness = &fresh
+	if s.cfg.Index.Status().ActiveGeneration != result.Generation {
+		return core.ImpactResult{}, errors.New("index generation changed; repeat the query")
+	}
 	result.Timing.Total = time.Since(started)
 	return result, nil
 }
