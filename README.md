@@ -144,7 +144,9 @@ Before returning evidence, Codeweft reads the current file again and verifies bo
 
 ## Supported files
 
-Structural indexing supports `.go`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. `.sql` files are line-aware full-text evidence and are not embedded or structurally parsed. Other formats are ignored in the MVP.
+Structural indexing supports `.go`, `.py`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, and `.d.ts`. Documentation indexing supports `.md`, including Obsidian headings, tags, aliases, and wiki-links. `.sql` files are line-aware full-text evidence and are not embedded or structurally parsed. Other formats are ignored in the MVP.
+
+Python analysis reads source without starting an interpreter. It follows imports and aliases under the project root and `src/`, Django `path` and literal `include` calls, and FastAPI method decorators and router prefixes. In direct mode, search for the declared pattern, such as `PUT /orders/{key}`. Use `impact_analysis` with a qualified function or method to trace callers and dependencies. Dynamic imports and computed route expressions can produce unresolved locations. Custom import hooks and runtime dispatch require manual verification.
 
 ## Exclusions
 

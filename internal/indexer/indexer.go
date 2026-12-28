@@ -23,6 +23,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/markdown"
 	"github.com/ratibordas/go-mcp-codeweft/internal/plaintext"
 	"github.com/ratibordas/go-mcp-codeweft/internal/project"
+	"github.com/ratibordas/go-mcp-codeweft/internal/pyparser"
 	storepkg "github.com/ratibordas/go-mcp-codeweft/internal/store"
 	"github.com/ratibordas/go-mcp-codeweft/internal/tsparser"
 )
@@ -143,6 +144,7 @@ type Indexer struct {
 	recordedHead   string
 	dirtyPaths     []string
 	metadata       graph.ChangeMetadata
+	python         pyparser.Snapshot
 	embedPending   map[string]bool
 	codeReady      bool
 	codeGeneration uint64
@@ -586,7 +588,7 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	tracker.advance(uint64(len(inputs)), uint64(len(inputs)), 0, 0)
 
 	tracker.phase("parse", uint64(len(inputs)))
-	outputs, parseWarnings, failed, parseMetadata, consulted := i.parse(ctx, inputs, manifest, generation)
+	outputs, parseWarnings, failed, parseMetadata, consulted := i.parse(ctx, inputs, manifest, generation, plan.Deleted)
 	result.Failed = failed
 	result.Warnings = append(result.Warnings, parseWarnings...)
 	if failed != 0 || len(parseWarnings) != 0 {
@@ -670,6 +672,7 @@ func (i *Indexer) execute(ctx context.Context, current *work) (result core.SyncR
 	i.mu.Lock()
 	i.manifest = cloneManifest(newManifest)
 	i.graph = graph.New(units, edges)
+	i.python = pyparser.Active(units, edges)
 	i.recordedHead = plan.Head
 	i.dirtyPaths = sortedUnique(append(append([]string(nil), plan.DirtyPaths...), result.Pending...))
 	i.metadata = mergeMetadata(i.metadata, parseMetadata)
@@ -728,6 +731,7 @@ func (i *Indexer) loadState(ctx context.Context) error {
 		}
 		i.manifest = cloneManifest(manifest)
 		i.graph = graph.New(units, edges)
+		i.python = pyparser.Active(units, edges)
 		i.recordedHead = run.GitHead
 		i.dirtyPaths = append([]string(nil), run.DirtyPaths...)
 		i.tracker.restore(runStatus(run, manifest))
@@ -873,6 +877,7 @@ func (i *Indexer) expandAffected(changed []string, inputs map[string]capturedFil
 	i.mu.Unlock()
 	result := []string{}
 	goChanged, scriptChanged := []string{}, []string{}
+	var pythonChanged []string
 	for _, changedPath := range changed {
 		if isGoResolution(changedPath) {
 			directory := path.Dir(changedPath)
@@ -906,6 +911,8 @@ func (i *Indexer) expandAffected(changed []string, inputs map[string]capturedFil
 		ext := strings.ToLower(path.Ext(changedPath))
 		if ext == ".go" {
 			goChanged = append(goChanged, changedPath)
+		} else if ext == ".py" {
+			pythonChanged = append(pythonChanged, changedPath)
 		} else if scriptExtension(ext) {
 			scriptChanged = append(scriptChanged, changedPath)
 		}
@@ -922,6 +929,7 @@ func (i *Indexer) expandAffected(changed []string, inputs map[string]capturedFil
 		}
 	}
 	scripts := graph.AffectedScript(scriptChanged, metadata)
+	result = append(result, i.python.Affected(pythonChanged)...)
 	result = append(result, scripts...)
 	for filePath := range inputs {
 		result = append(result, filePath)
@@ -945,7 +953,7 @@ func isScriptResolution(filePath string) bool {
 	return false
 }
 
-func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, manifest map[string]core.FileState, generation uint64) (map[string]core.IndexedFile, []string, int, graph.ChangeMetadata, map[string]string) {
+func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, manifest map[string]core.FileState, generation uint64, deleted []string) (map[string]core.IndexedFile, []string, int, graph.ChangeMetadata, map[string]string) {
 	outputs := map[string]core.IndexedFile{}
 	warnings := []string{}
 	failed := 0
@@ -959,12 +967,15 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 		allHashes[path] = input.file.Hash
 	}
 	goPaths, scriptPaths, markdownPaths, textPaths, resolutionPaths := []string{}, []string{}, []string{}, []string{}, []string{}
+	python := map[string][]byte{}
 	for path, input := range inputs {
 		switch {
 		case input.file.Kind == "resolution":
 			resolutionPaths = append(resolutionPaths, path)
 		case input.file.Extension == ".go":
 			goPaths = append(goPaths, path)
+		case input.file.Extension == ".py":
+			python[path] = input.data
 		case scriptExtension(input.file.Extension):
 			scriptPaths = append(scriptPaths, path)
 		case input.file.Extension == ".md":
@@ -978,6 +989,20 @@ func (i *Indexer) parse(ctx context.Context, inputs map[string]capturedFile, man
 	sort.Strings(markdownPaths)
 	sort.Strings(textPaths)
 	sort.Strings(resolutionPaths)
+	if len(python) != 0 {
+		files, err := i.python.Parse(ctx, python, deleted)
+		if err != nil {
+			warnings = append(warnings, "Python parser: "+err.Error())
+		}
+		for name := range python {
+			file, ok := files[name]
+			if !ok {
+				failed++
+			}
+			warnings = append(warnings, file.Warnings...)
+			outputs[name] = normalizeIndexed(file, fileState(i.cfg.ProjectID, inputs[name].file, generation))
+		}
+	}
 	for _, filePath := range resolutionPaths {
 		outputs[filePath] = core.IndexedFile{File: fileState(i.cfg.ProjectID, inputs[filePath].file, generation)}
 	}
@@ -1469,7 +1494,7 @@ func packagePatterns(paths []string, metadata graph.ChangeMetadata) []string {
 }
 
 func supported(extension string) bool {
-	return extension == ".go" || extension == ".md" || extension == ".sql" || scriptExtension(extension)
+	return extension == ".go" || extension == ".py" || extension == ".md" || extension == ".sql" || scriptExtension(extension)
 }
 
 func scriptExtension(extension string) bool {

@@ -19,6 +19,12 @@ func roleFor(c core.Candidate, source string) string {
 	name := symbol[strings.LastIndex(symbol, ".")+1:]
 	base := path.Base(file)
 	switch {
+	case c.Type == "route":
+		return "registration"
+	case c.Language == "python" && c.Relation == "registers" && c.Direction == "downstream":
+		return "handler"
+	case c.Language == "python" && c.Type == "method" && strings.HasPrefix(name, "test_"):
+		return "test"
 	case (c.Type == "method" || c.Type == "function") && (strings.Contains(symbol, "fake") || strings.Contains(symbol, "mock") || strings.Contains(file, "/mocks/")):
 		return "mock"
 	case c.Type == "function" && (strings.HasPrefix(name, "test") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")):

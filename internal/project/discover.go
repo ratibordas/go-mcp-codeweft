@@ -27,6 +27,7 @@ type File struct {
 
 var extensions = map[string][2]string{
 	".go":  {"code", "go"},
+	".py":  {"code", "python"},
 	".js":  {"code", "javascript"},
 	".jsx": {"code", "javascript"},
 	".mjs": {"code", "javascript"},
@@ -352,6 +353,8 @@ func safePath(path string) (string, error) {
 
 func fixedExcludedDir(name string) bool {
 	switch name {
+	case ".venv", "venv", ".tox", ".nox", "site-packages":
+		return true
 	case ".git", ".hg", ".svn", ".cache", ".idea", ".mypy_cache", ".next", ".nuxt", ".parcel-cache", ".pytest_cache", ".ruff_cache", ".turbo", ".vscode", "__pycache__", "build", "coverage", "dist", "node_modules", "out", "target", "vendor":
 		return true
 	}
@@ -367,6 +370,9 @@ func secretName(name string) bool {
 }
 
 func testName(name string) bool {
+	if name == "tests.py" || strings.HasSuffix(name, "_test.py") {
+		return true
+	}
 	return strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, ".test.js") || strings.HasSuffix(name, ".test.jsx") || strings.HasSuffix(name, ".test.ts") || strings.HasSuffix(name, ".test.tsx") || strings.HasSuffix(name, ".spec.js") || strings.HasSuffix(name, ".spec.jsx") || strings.HasSuffix(name, ".spec.ts") || strings.HasSuffix(name, ".spec.tsx") || strings.HasPrefix(name, "test_")
 }
 

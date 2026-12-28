@@ -21,7 +21,18 @@ var (
 	headingTerm = regexp.MustCompile(`(?:\b[A-Z][A-Za-z0-9_-]*\s+){1,}[A-Z][A-Za-z0-9_-]*\b`)
 	termToken   = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|[\p{L}_][\p{L}0-9_]*`)
 	routeCall   = regexp.MustCompile("(?i)\\.(?:group|get|post|patch|delete|put)\\(\\s*[\"'`]/")
+	httpRoute   = regexp.MustCompile("(?i)\\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)\\s+(/[^\\s\"'\x60?#,;)]*)")
 )
+
+// LiteralRoute returns one explicit method and path. Multi-route questions
+// retain general retrieval so neither endpoint crowds out the other.
+func LiteralRoute(question string) string {
+	hits := httpRoute.FindAllStringSubmatch(question, 2)
+	if len(hits) != 1 {
+		return ""
+	}
+	return strings.ToUpper(hits[0][1]) + " " + strings.TrimSuffix(hits[0][2], ".")
+}
 
 var searchStopwords = map[string]bool{
 	"about": true, "actual": true, "also": true, "codebase": true, "complete": true,

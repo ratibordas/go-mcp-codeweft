@@ -84,3 +84,9 @@ For the [six paraphrases](../../../internal/mcpserver/semantic_darwin_test.go), 
 | Plus local code vectors | 278 | 142.5 / 152 | 10/30 | 30/30 | 214 |
 
 The vector client reused the lexical index on its first call. It embedded six declarations once and one question per call. All six candidates fit the budget. These are local payload estimates with no chat or hosted calls. Encoder token counts and actual client consumption are unknown. The small proxy result supports keeping the feature opt-in.
+
+## Stage 5.1 Python verification
+
+The [MCP fixtures](../../../internal/mcpserver/python_test.go) exercise relative imports, local aliases, package re-exports, methods, tests, prefixed Django includes and nested FastAPI prefixes. A runtime import reports an unresolved downstream location. After restart, moving a service refreshed the service and its two dependents and left the unrelated module unchanged. Removing and restoring the service removed and restored its edge.
+
+The [direct search check](../../../internal/mcpserver/python_integration_test.go) used one disposable ClickHouse database and a four-file fixture. A PUT query returned registration, handler and service, omitted the GET handler on the same path and reported the missing test. Exact route lookup uses the in-memory graph after freshness checks. Import resolution reuses active source strings and the existing graph reload. No new SQL, migration or transaction lock is needed. Production load remains unmeasured. The independent Python smoke check used the local parser only. Private evidence stays local and task 5.3 still requires independent Next.js validation.

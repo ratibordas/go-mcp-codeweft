@@ -83,6 +83,19 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	searchPaths := expandPathScopes(paths, s.cfg.Freshener.Manifest())
 	indexing := time.Since(started)
 	retrievalStarted := time.Now()
+	// A literal registered endpoint is a stronger seed than shared path words
+	// or another HTTP method. Scope and hash verification still apply.
+	if route := LiteralRoute(req.Question); route != "" {
+		g := s.cfg.Freshener.Graph()
+		if origin, ok := g.Lookup(route); ok && origin.Type == "route" {
+			items := expandGraph(g, []string{route}, searchPaths, s.cfg.GraphDepth)
+			return core.RetrievalResult{
+				Pending: syncResult.Pending, Candidates: withinCandidateBudget(items, candidateTokenBudget),
+				Warnings: compactIndexWarnings(syncResult.Warnings), Generation: syncResult.Generation,
+				Indexing: indexing, Retrieval: time.Since(retrievalStarted),
+			}, nil
+		}
+	}
 	terms := extractTerms(req.Question)
 	query := fullTextQuery(terms, req.Question)
 	rankQuery := rankingQuery(terms, query)
