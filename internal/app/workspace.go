@@ -18,14 +18,16 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
 type Workspace struct {
-	contracts []contract
-	projects  map[string]*repository
-	slots     chan struct{}
+	operations map[string][]graph.Operation
+	contracts  []contract
+	projects   map[string]*repository
+	slots      chan struct{}
 }
 
 type repository struct {
@@ -43,7 +45,7 @@ var validID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
 // Opening stores and refreshing are deferred until after selection.
 func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace, error) {
 	var spec struct {
-		Repositories []struct{ ID, Root, SCIP string }
+		Repositories []struct{ ID, Root, SCIP, OpenAPI string }
 		Contracts    []contract
 	}
 	f, err := os.Open(path)
@@ -65,7 +67,15 @@ func OpenWorkspace(path string, lookup func(string) (string, bool)) (*Workspace,
 		return nil, errors.New("workspace requires direct mode without vectors")
 	}
 	ws := &Workspace{projects: map[string]*repository{}, slots: make(chan struct{}, 2)}
+	ws.operations = map[string][]graph.Operation{}
 	for _, entry := range spec.Repositories {
+		if entry.OpenAPI != "" {
+			ops, err := loadOperations(entry.OpenAPI)
+			if err != nil {
+				return nil, err
+			}
+			ws.operations[entry.ID] = ops
+		}
 		if !validID.MatchString(entry.ID) || ws.projects[entry.ID] != nil || !filepath.IsAbs(entry.Root) {
 			return nil, errors.New("expected unique repository ID and absolute root")
 		}

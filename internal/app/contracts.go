@@ -187,5 +187,6 @@ func (ws *Workspace) cross(src, dst *graph.Graph, origin, peer string, c core.Ca
 			}
 		}
 	}
-	return matches
+	// Explicit mappings win when the same declaration is reached twice.
+	return append(matches, src.InferHTTP(dst, c, direction, ws.operations[peer], ws.operations[origin])...)
 }

@@ -58,3 +58,11 @@ Workspace `search_context` and `impact_analysis` return `coverage.status` after 
 - `search/truncated` or `impact/truncated` means the budget omitted candidates. Narrow the query or inspect the source.
 
 `covered` refers only to those structural checks for the current response. It cannot establish completeness of a specification, absence of other callers, runtime behavior or relevance to the task. For combined evidence use a [snapshot](spec.md#repeatable-workspace-snapshots).
+
+## HTTP hints
+
+Workspace impact can suggest a peer for common JS/TS HTTP calls using literal paths, simple template segments and local constant URLs. It compares methods and parameter shapes against dynamic routes, DRF router registrations with list/create methods or explicit actions, and optional OpenAPI 3 operation IDs. A DRF route can match a suffix if the deployment prefix is missing. Multiple targets suppress the suggestion. These declaration-text heuristics can miss aliases or match inactive code. Inspect the URL registration, client and handler.
+
+Set an optional absolute `openapi` file path on a provider repository in the operator workspace JSON. The server reads a local JSON or YAML document up to 4 MiB and 2,048 operations on startup. Restart after edits. External references are ignored. Only an operationId resolving to one function or method is eligible. No endpoint call is made.
+
+At most twelve inferred locations per selected peer are considered before verification and budgeting. A match is marked `http_candidate` and `inferred`. It never proves a contract. Existing explicit contracts keep priority. An inferred handler is distinct from the parsed route itself.

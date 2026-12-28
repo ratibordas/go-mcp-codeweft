@@ -452,3 +452,34 @@ func TestWorkspaceCollisions(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceInferredHTTP(t *testing.T) {
+	web, api := t.TempDir(), t.TempDir()
+	sourceFiles(t, web, map[string]string{"client.ts": "export function update<T>(id:string){const url=`/api/v2/orders/${id}`;return resource.post<T>(url)}"})
+	sourceFiles(t, api, map[string]string{"urls.py": "router.register(r'orders', OrderViewSet)\n", "views.py": "class OrderViewSet:\n    @action(detail=False, methods=['POST'], url_path='(?P<key>[^/.]+)')\n    def change(self): pass\n"})
+	client := workspaceClient(t, map[string]string{"web": web, "api": api})
+	check := func(repo, symbol, dir, want string) {
+		t.Helper()
+		var got core.ImpactResult
+		callTool(t, client, "impact_analysis", map[string]any{"repository_ids": []string{"web", "api"}, "origin_repository_id": repo, "symbol": symbol, "depth": 1, "direction": dir}, &got)
+		if got.Coverage.Status != "incomplete" {
+			t.Fatal(got.Coverage)
+		}
+		for _, m := range got.Matches {
+			if m.RepositoryID != repo {
+				if m.Resolution != "inferred" || m.Relation != "http_candidate" || m.Symbol != want {
+					t.Fatal(m)
+				}
+				return
+			}
+		}
+		if want != "" {
+			t.Fatal(got)
+		}
+	}
+	check("web", "update", "downstream", "views.OrderViewSet.change")
+	check("api", "views.OrderViewSet.change", "upstream", "update")
+	check("web", "update", "upstream", "")
+	sourceFiles(t, api, map[string]string{"urls.py": "router.register('other', OrderViewSet)\n"})
+	check("web", "update", "downstream", "")
+}

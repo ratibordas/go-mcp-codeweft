@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
@@ -27,6 +28,9 @@ type Match struct {
 }
 
 type Graph struct {
+	httpOnce     sync.Once
+	http         httpIndex
+	httpSources  map[string][]string
 	order        []string
 	routeSources map[string][]string
 	fetchers     map[string][]string

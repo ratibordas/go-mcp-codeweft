@@ -312,6 +312,9 @@ func (s *Service) VerifyLocations(ctx context.Context, id string, generation uin
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if item.Language == "python" && item.Type == "method" && !v.index.Graph().CheckHTTPSource(item.ID, v.sourceCurrent) {
+			return nil, errors.New("workspace routing source pending")
+		}
 		key := locationKey(item.Path, item.Symbol, item.StartLine, item.EndLine)
 		if seen[key] {
 			continue

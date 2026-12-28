@@ -65,3 +65,12 @@ Search SHALL attempt a scoped graph lookup for missing implementation or change 
 
 - **WHEN** a relevant declaration was absent from the first pass
 - **THEN** any recovered candidate must pass the original path, generation, hash and budget checks
+
+### Requirement: HTTP contract hints
+
+Workspace impact SHALL label inferred method and path matches separately from operator contracts.
+
+#### Scenario: HTTP contract hints
+
+- **WHEN** an interpolated TypeScript request matches a DRF action or unique OpenAPI operation
+- **THEN** impact can show the peer in both directions while preserving the missing contract check
