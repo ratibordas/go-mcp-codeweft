@@ -794,12 +794,16 @@ func extractCalls(file *syntaxFile, identity *catalog, bindings map[string]impor
 
 func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourceID, owner string, identity *catalog, bindings map[string]importBinding, out *fileOutput, req Request, hashes map[string]string) []string {
 	warnings := []string{}
-	var visit func(*tree_sitter.Node)
-	visit = func(node *tree_sitter.Node) {
+	var visit func(*tree_sitter.Node, bool)
+	visit = func(node *tree_sitter.Node, inferred bool) {
 		// Inline callbacks are part of the enclosing operation. Preserve the
 		// ancestor chain so shadowed parameters still suppress false calls.
 		if node.Id() != rootID && isCallableBoundary(node.Kind()) && node.Parent().Kind() != "arguments" {
-			return
+			// A hook on a local options object may run later, or never.
+			if root.Kind() == "program" || node.Parent().Kind() != "pair" || (node.Kind() != "arrow_function" && node.Kind() != "function_expression") {
+				return
+			}
+			inferred = true
 		}
 		if node.Id() != rootID && root.Kind() == "program" && node.Kind() == "variable_declarator" {
 			if _, methods := next.Path(file.path); methods && next.Method(fieldText(node, "name", file.source)) &&
@@ -821,6 +825,9 @@ func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourc
 					target, resolution = resolveCall(identity, bindings, file.path, owner, function, file.source)
 				}
 				start, end := nodeLines(node)
+				if inferred && target != "" {
+					resolution = "inferred"
+				}
 				edge := edgeFor(file, req, hashes, sourceID, target, "calls", start, end, resolution)
 				out.addCallEdge(edge, node, lexical)
 				if resolution == "unresolved" {
@@ -829,10 +836,10 @@ func callsInNode(file *syntaxFile, root *tree_sitter.Node, rootID uintptr, sourc
 			}
 		}
 		for i := uint(0); i < node.NamedChildCount(); i++ {
-			visit(node.NamedChild(i))
+			visit(node.NamedChild(i), inferred)
 		}
 	}
-	visit(root)
+	visit(root, false)
 	return warnings
 }
 

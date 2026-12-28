@@ -12,6 +12,16 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/testutil"
 )
 
+func TestLocalOptionsCallbackIsInferred(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{"write.ts": "function check() {}\nfunction apply(){ const opts={prepare: async () => check(), skip: (check) => check()}; run(opts) }\nfunction other(){ const f = () => check() }\n"})
+	client := directIndexClient(t, root, testutil.NewFakeStore())
+	got := symbolImpact(t, client, "check")
+	if len(got.Matches) != 1 || got.Matches[0].Symbol != "apply" || got.Matches[0].Resolution != "inferred" {
+		t.Fatalf("option callback %+v", got)
+	}
+}
+
 func TestNextMultilineAliasAndWrappedCallback(t *testing.T) {
 	root := t.TempDir()
 	sourceFiles(t, root, map[string]string{
