@@ -140,11 +140,12 @@ func changed(meta File, old core.FileState) bool {
 }
 
 func fileHashFromRoot(root, path string) (string, error) {
-	full, err := resolveInsideRoot(root, path)
+	file, err := resolveInsideRoot(root, path)
 	if err != nil {
 		return "", err
 	}
-	return fileHash(full)
+	defer file.Close()
+	return fileHash(file)
 }
 
 func applyGit(ctx context.Context, root, recordedHead string, plan *ChangePlan) ([]string, bool) {

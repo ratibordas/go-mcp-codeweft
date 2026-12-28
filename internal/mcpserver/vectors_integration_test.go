@@ -53,6 +53,32 @@ func semanticClient(t *testing.T, root, endpoint, revision, dimensions string) *
 	return client
 }
 
+func TestEmbeddingExcludesSymlinkAliases(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "credentials.py"), []byte("def secret_alias(): pass\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("credentials.py", filepath.Join(root, "public.py")); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Input []string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		for _, text := range req.Input {
+			if strings.Contains(text, "secret_alias") {
+				t.Error("excluded declaration sent to embedding provider")
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"embeddings": [][]float32{{1, 0}}})
+	}))
+	defer server.Close()
+	client := semanticClient(t, root, server.URL, "r1", "2")
+	var sync core.SyncResult
+	callTool(t, client, "refresh_index", map[string]any{"mode": "full"}, &sync)
+}
+
 func TestSemanticCompetingWriters(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "stock.ts"), []byte("export function debit() {}\n"), 0600); err != nil {

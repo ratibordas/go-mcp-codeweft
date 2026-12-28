@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -1335,11 +1334,7 @@ func (s ProjectSource) Read(ctx context.Context, path string) ([]byte, error) {
 	} else if reason != "" {
 		return nil, errors.New(reason)
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(s.Root, filepath.FromSlash(path)))
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(resolved)
+	return project.ReadSource(s.Root, path)
 }
 
 func (s ProjectSource) Inspect(ctx context.Context, path string) (project.File, string, error) {

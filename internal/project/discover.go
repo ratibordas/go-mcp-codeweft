@@ -172,16 +172,14 @@ func inspectFile(root, path string, index config.Index, withHash bool) (File, st
 	if !ok {
 		return File{}, "unsupported extension"
 	}
-	full, err := resolveInsideRoot(root, path)
+	source, err := resolveInsideRoot(root, path)
 	if err != nil {
 		return File{}, err.Error()
 	}
-	info, err := os.Stat(full)
+	defer source.Close()
+	info, err := source.Stat()
 	if err != nil {
 		return File{}, err.Error()
-	}
-	if !info.Mode().IsRegular() {
-		return File{}, "not a regular file"
 	}
 	limit := index.MaxFileBytes
 	if limit == 0 {
@@ -190,14 +188,14 @@ func inspectFile(root, path string, index config.Index, withHash bool) (File, st
 	if info.Size() > limit {
 		return File{}, "file exceeds size limit"
 	}
-	if reason, err := contentReason(full, strings.EqualFold(filepath.Ext(path), ".go")); err != nil {
+	if reason, err := contentReason(source, strings.EqualFold(filepath.Ext(path), ".go")); err != nil {
 		return File{}, err.Error()
 	} else if reason != "" {
 		return File{}, reason
 	}
 	file := File{Path: path, Kind: kindLanguage[0], Language: kindLanguage[1], Extension: strings.ToLower(filepath.Ext(path)), Size: info.Size(), MTimeNS: info.ModTime().UnixNano()}
 	if withHash {
-		file.Hash, err = fileHash(full)
+		file.Hash, err = fileHash(source)
 		if err != nil {
 			return File{}, err.Error()
 		}
@@ -215,14 +213,9 @@ func resolutionInput(path string) (string, bool) {
 	return "", false
 }
 
-func contentReason(path string, isGo bool) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
+func contentReason(file *os.File, isGo bool) (string, error) {
 	buf := make([]byte, 8192)
-	n, err := file.Read(buf)
+	n, err := file.ReadAt(buf, 0)
 	if err != nil && err != io.EOF {
 		return "", err
 	}
@@ -230,7 +223,7 @@ func contentReason(path string, isGo bool) (string, error) {
 	if strings.IndexByte(string(buf), 0) >= 0 {
 		return "contains NUL byte", nil
 	}
-	if isGo && generatedGo.Match(buf) && !generatedMockPath(path) {
+	if isGo && generatedGo.Match(buf) && !generatedMockPath(file.Name()) {
 		return "generated Go source", nil
 	}
 	if isGo && toolsBuildTag.Match(buf) {
@@ -261,12 +254,7 @@ func policyExclusion(reason string) bool {
 	return false
 }
 
-func fileHash(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
+func fileHash(file *os.File) (string, error) {
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil {
 		return "", err
@@ -300,29 +288,62 @@ func excluded(path string, index config.Index) string {
 	return ""
 }
 
-func resolveInsideRoot(root, path string) (string, error) {
-	root, err := canonicalRoot(root)
+// ReadSource rechecks aliases at capture time, after discovery has applied index policy.
+func ReadSource(root, path string) ([]byte, error) {
+	file, err := resolveInsideRoot(root, path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	path, err = safePath(path)
+	defer file.Close()
+	return io.ReadAll(file)
+}
+
+// Reject aliases even inside the root. Otherwise an allowed name can point at
+// an excluded file. Read only from the handle checked against the directory entry.
+func resolveInsideRoot(root, path string) (*os.File, error) {
+	path, err := safePath(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(path)))
+	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("path escapes project root")
-	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if fixedExcludedDir(part) {
-			return "", fmt.Errorf("path resolves into excluded directory")
+	defer func() { dir.Close() }()
+	for {
+		part, rest, more := strings.Cut(path, "/")
+		entry, err := dir.Lstat(part)
+		if err != nil {
+			return nil, err
 		}
+		if entry.Mode()&os.ModeSymlink != 0 || fixedExcludedDir(part) {
+			return nil, fmt.Errorf("excluded path or secret name")
+		}
+		if !more {
+			if !entry.Mode().IsRegular() {
+				return nil, fmt.Errorf("not a regular file")
+			}
+			file, err := dir.Open(part)
+			if err != nil {
+				return nil, err
+			}
+			if info, err := file.Stat(); err != nil || !os.SameFile(entry, info) {
+				file.Close()
+				return nil, fmt.Errorf("file changed during open")
+			}
+			return file, nil
+		}
+		child, err := dir.OpenRoot(part)
+		if err != nil {
+			return nil, err
+		}
+		dir.Close()
+		dir = child
+		if info, err := dir.Stat("."); err != nil || !os.SameFile(entry, info) {
+			return nil, fmt.Errorf("directory changed during open")
+		}
+		path = rest
 	}
-	return resolved, nil
 }
 
 func canonicalRoot(root string) (string, error) {
