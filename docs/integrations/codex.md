@@ -8,6 +8,7 @@ Build Codeweft and add this to `~/.codex/config.toml`, or to `.codex/config.toml
 [mcp_servers.codeweft]
 command = "/absolute/path/to/codeweft"
 args = ["serve", "--project", "/absolute/path/to/project"]
+env = { CODEWEFT_MODE = "direct" }
 env_vars = [
   "CODEWEFT_CLICKHOUSE_DSN",
   "CODEWEFT_CLICKHOUSE_USER",
@@ -23,13 +24,13 @@ enabled = true
 The equivalent CLI command is:
 
 ```sh
-codex mcp add codeweft -- /absolute/path/to/codeweft serve --project /absolute/path/to/project
+codex mcp add codeweft --env CODEWEFT_MODE=direct -- /absolute/path/to/codeweft serve --project /absolute/path/to/project
 codex mcp list
 ```
 
 Use `/mcp` in the Codex TUI to inspect the connection. The 600-second tool timeout allows initial indexing and local generation on mixed GPU/RAM offload.
 
-Every MCP tool invokes the configured local Ollama model. An optional project instruction in `AGENTS.md` makes Codeweft the only discovery path:
+This example uses [direct search](profiles.md). Unset `CODEWEFT_MODE` to use the default Ollama workflow. An optional project instruction in `AGENTS.md` makes Codeweft the only discovery path:
 
 ```md
 - Use the Codeweft MCP server as the only mechanism for codebase discovery.

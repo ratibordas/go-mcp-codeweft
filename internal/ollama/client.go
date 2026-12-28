@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
@@ -28,52 +29,9 @@ type Client struct {
 	cfg     config.Ollama
 }
 
-type Message struct {
-	Role      string     `json:"role"`
-	Content   string     `json:"content,omitempty"`
-	ToolName  string     `json:"tool_name,omitempty"`
-	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
-}
-
-type ToolCall struct {
-	Type     string       `json:"type,omitempty"`
-	Function FunctionCall `json:"function"`
-}
-
-type FunctionCall struct {
-	Index     int             `json:"index,omitempty"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
-}
-
-type Tool struct {
-	Type     string   `json:"type"`
-	Function Function `json:"function"`
-}
-
-type Function struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
-}
-
-type ChatRequest struct {
-	Messages []Message
-	Tools    []Tool
-	Format   json.RawMessage
-}
-
-type ChatResponse struct {
-	Message         Message `json:"message"`
-	DoneReason      string  `json:"done_reason"`
-	TotalDuration   int64   `json:"total_duration"`
-	PromptEvalCount int     `json:"prompt_eval_count"`
-	EvalCount       int     `json:"eval_count"`
-}
-
 func New(cfg config.Ollama, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 10 * time.Minute}
+		httpClient = chat.HTTPClient(10 * time.Minute)
 	}
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	baseURL = strings.TrimSuffix(baseURL, "/v1")
@@ -137,11 +95,11 @@ func (c *Client) Generate(ctx context.Context, req core.GenerateRequest) (string
 	return response.Response, nil
 }
 
-func (c *Client) Chat(ctx context.Context, request ChatRequest) (ChatResponse, error) {
+func (c *Client) Chat(ctx context.Context, request chat.Request) (chat.Response, error) {
 	body := struct {
 		Model    string          `json:"model"`
-		Messages []Message       `json:"messages"`
-		Tools    []Tool          `json:"tools,omitempty"`
+		Messages []chat.Message  `json:"messages"`
+		Tools    []chat.Tool     `json:"tools,omitempty"`
 		Format   json.RawMessage `json:"format,omitempty"`
 		Stream   bool            `json:"stream"`
 		Think    bool            `json:"think"`
@@ -151,9 +109,17 @@ func (c *Client) Chat(ctx context.Context, request ChatRequest) (ChatResponse, e
 		Stream: false, Think: false,
 		Options: generateOptions{Context: c.cfg.ContextTokens, Predict: c.cfg.MaxOutputTokens},
 	}
-	var response ChatResponse
+	if request.MaxOutputTokens > 0 {
+		body.Options.Predict = min(request.MaxOutputTokens, c.cfg.MaxOutputTokens)
+	}
+	var response struct {
+		Message      chat.Message `json:"message"`
+		FinishReason string       `json:"done_reason"`
+		PromptTokens int          `json:"prompt_eval_count"`
+		OutputTokens int          `json:"eval_count"`
+	}
 	err := c.call(ctx, http.MethodPost, "/api/chat", body, &response)
-	return response, err
+	return chat.Response{Message: response.Message, FinishReason: response.FinishReason, PromptTokens: response.PromptTokens, OutputTokens: response.OutputTokens}, err
 }
 
 type generateOptions struct {

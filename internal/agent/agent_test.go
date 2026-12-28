@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
-	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
 )
 
 func TestCommandsRunThroughModelAndReturnTypedResults(t *testing.T) {
@@ -130,13 +130,13 @@ func TestCompactConversationDropsOnlyConsumedSource(t *testing.T) {
 		encoded, _ := json.Marshal(searchObservation{Results: []core.Candidate{{Path: path, StartLine: 1, EndLine: 1, Content: content}}})
 		return string(encoded)
 	}
-	messages := []ollama.Message{
+	messages := []chat.Message{
 		{Role: "system"},
 		{Role: "assistant"},
-		toolMessage("search_code", observation("old.go", "old source")),
+		chat.Message{Role: "tool", ToolName: "search_code", Content: observation("old.go", "old source")},
 		{Role: "user"},
 		{Role: "assistant"},
-		toolMessage("search_code", observation("new.go", "new source")),
+		chat.Message{Role: "tool", ToolName: "search_code", Content: observation("new.go", "new source")},
 	}
 
 	compacted := compactConversation(messages, 1<<20)
@@ -158,11 +158,11 @@ func TestOnlyFinalTurnForcesSubmission(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.go"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	responses := make([]ollama.ChatResponse, 0, maxTurns)
+	responses := make([]chat.Response, 0, maxTurns)
 	for turn := 1; turn < maxTurns; turn++ {
 		responses = append(responses, call("search_code", fmt.Sprintf(`{"query":"Run%d"}`, turn)))
 	}
-	responses = append(responses, ollama.ChatResponse{Message: ollama.Message{Role: "assistant", Content: `{"locations":[{"ref":"L1"}]}`}})
+	responses = append(responses, chat.Response{Message: chat.Message{Role: "assistant", Content: `{"locations":[{"ref":"L1"}]}`}})
 	chat := scriptedChat(responses...)
 	candidate := core.Candidate{FileHash: fileState("a.go", ".go", data).Hash, Path: "a.go", Symbol: "p.Run", Language: "go", Extension: ".go", StartLine: 3, EndLine: 3, Content: "func Run() {}"}
 	index := &fakeIndex{generation: 5, manifest: map[string]core.FileState{"a.go": fileState("a.go", ".go", data)}}
@@ -373,13 +373,13 @@ func TestUniqueStringsKeepsWarningExamples(t *testing.T) {
 }
 
 type fakeChat struct {
-	responses []ollama.ChatResponse
-	requests  []ollama.ChatRequest
+	responses []chat.Response
+	requests  []chat.Request
 }
 
-func scriptedChat(responses ...ollama.ChatResponse) *fakeChat { return &fakeChat{responses: responses} }
+func scriptedChat(responses ...chat.Response) *fakeChat { return &fakeChat{responses: responses} }
 
-func (f *fakeChat) Chat(_ context.Context, request ollama.ChatRequest) (ollama.ChatResponse, error) {
+func (f *fakeChat) Chat(_ context.Context, request chat.Request) (chat.Response, error) {
 	f.requests = append(f.requests, request)
 	response := f.responses[0]
 	f.responses = f.responses[1:]
@@ -398,11 +398,11 @@ func (f *fakeChat) assertUsed(t *testing.T, command string) {
 	}
 }
 
-func call(name, arguments string) ollama.ChatResponse {
-	return ollama.ChatResponse{Message: ollama.Message{Role: "assistant", ToolCalls: []ollama.ToolCall{{Type: "function", Function: ollama.FunctionCall{Name: name, Arguments: json.RawMessage(arguments)}}}}}
+func call(name, arguments string) chat.Response {
+	return chat.Response{Message: chat.Message{Role: "assistant", ToolCalls: []chat.ToolCall{{Type: "function", Function: chat.FunctionCall{Name: name, Arguments: json.RawMessage(arguments)}}}}}
 }
 
-func hasTool(tools []ollama.Tool, name string) bool {
+func hasTool(tools []chat.Tool, name string) bool {
 	for _, tool := range tools {
 		if tool.Function.Name == name {
 			return true
@@ -411,7 +411,7 @@ func hasTool(tools []ollama.Tool, name string) bool {
 	return false
 }
 
-func toolNames(tools []ollama.Tool) []string {
+func toolNames(tools []chat.Tool) []string {
 	result := make([]string, len(tools))
 	for index, tool := range tools {
 		result[index] = tool.Function.Name

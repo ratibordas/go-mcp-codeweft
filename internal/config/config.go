@@ -8,16 +8,19 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	Mode        string     `yaml:"-"`
-	ProjectRoot string     `yaml:"-"`
-	ClickHouse  ClickHouse `yaml:"clickhouse"`
-	Ollama      Ollama     `yaml:"ollama"`
-	Index       Index      `yaml:"index"`
-	Retrieval   Retrieval  `yaml:"retrieval"`
+	CompatibleChat     *chat.OpenAI `yaml:"-"`
+	DocumentEmbeddings bool         `yaml:"-"`
+	Mode               string       `yaml:"-"`
+	ProjectRoot        string       `yaml:"-"`
+	ClickHouse         ClickHouse   `yaml:"clickhouse"`
+	Ollama             Ollama       `yaml:"ollama"`
+	Index              Index        `yaml:"index"`
+	Retrieval          Retrieval    `yaml:"retrieval"`
 }
 
 type ClickHouse struct {
@@ -89,6 +92,11 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	applyEnvironment(&cfg, lookup)
+	if cfg.Mode == "rerank" {
+		if err := cfg.configureRanking(lookup); err != nil {
+			return Config{}, err
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -96,8 +104,8 @@ func Load(args []string, lookup func(string) (string, bool)) (Config, error) {
 }
 
 func (c Config) Validate() error {
-	if c.Mode != "" && c.Mode != "legacy" && c.Mode != "direct" {
-		return errors.New("CODEWEFT_MODE must be legacy or direct")
+	if c.Mode != "" && c.Mode != "legacy" && c.Mode != "direct" && c.Mode != "rerank" {
+		return errors.New("CODEWEFT_MODE must be legacy, direct or rerank")
 	}
 	if !filepath.IsAbs(c.ProjectRoot) {
 		return errors.New("project root must be absolute")

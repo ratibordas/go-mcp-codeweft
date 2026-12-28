@@ -14,10 +14,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
-	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
@@ -289,14 +289,14 @@ func TestChangeGapsRespectBudgetAndUnrelatedEvidence(t *testing.T) {
 
 type legacySearch struct{ calls int }
 
-func (s *legacySearch) Chat(_ context.Context, _ ollama.ChatRequest) (ollama.ChatResponse, error) {
+func (s *legacySearch) Chat(_ context.Context, _ chat.Request) (chat.Response, error) {
 	s.calls++
 	name, args := "search_code", `{"query":"Link"}`
 	if s.calls > 1 {
 		name, args = "submit_result", `{"locations":[{"ref":"L1"},{"ref":"L2"}]}`
 	}
-	var reply ollama.ChatResponse
-	reply.Message.ToolCalls = []ollama.ToolCall{{Function: ollama.FunctionCall{Name: name, Arguments: json.RawMessage(args)}}}
+	var reply chat.Response
+	reply.Message.ToolCalls = []chat.ToolCall{{Function: chat.FunctionCall{Name: name, Arguments: json.RawMessage(args)}}}
 	return reply, nil
 }
 

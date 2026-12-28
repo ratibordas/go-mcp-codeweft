@@ -10,18 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
-	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
 	"github.com/ratibordas/go-mcp-codeweft/internal/retrieval"
 )
 
 const maxTurns = 4
-
-type ChatClient interface {
-	Chat(context.Context, ollama.ChatRequest) (ollama.ChatResponse, error)
-}
 
 type Index interface {
 	Sync(context.Context, indexer.Mode, core.ProgressSink) (core.SyncResult, error)
@@ -45,7 +41,7 @@ type Config struct {
 	Refiner         Refiner
 	Direct          *retrieval.Service
 	ProjectID, Root string
-	Chat            ChatClient
+	Chat            chat.Client
 	Index           Index
 	Store           Store
 	Embedder        core.Embedder
@@ -90,7 +86,7 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 	if err != nil {
 		return nil, fmt.Errorf("encode command arguments: %w", err)
 	}
-	messages := []ollama.Message{
+	messages := []chat.Message{
 		{Role: "system", Content: baseInstructions + "\n\nProject root: " + s.cfg.Root + "\nCommand: " + cmd.name + "\n" + cmd.instructions},
 		{Role: "user", Content: string(encoded)},
 	}
@@ -98,7 +94,7 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 	if request, ok := arguments.(core.SearchRequest); ok && !documentationRequested(request) {
 		repositoryTools = withoutTool(repositoryTools, "search_docs")
 	}
-	tools := append(repositoryTools, ollama.Tool{Type: "function", Function: ollama.Function{
+	tools := append(repositoryTools, chat.Tool{Type: "function", Function: chat.Function{
 		Name: "submit_result", Description: "Submit the final validated result for the current command.", Parameters: cmd.submitSchema,
 	}})
 	state := &runState{ledger: newLedger(), started: time.Now()}
@@ -125,7 +121,7 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 			if turn-2 < len(cmd.turnGuidance) {
 				guidance = " " + cmd.turnGuidance[turn-2]
 			}
-			messages = append(messages, ollama.Message{Role: "user", Content: fmt.Sprintf("You have %d model turns remaining and %d observed locations. Do not repeat completed searches.%s Submit all verified evidence as soon as the requested coverage is sufficient.", remaining, len(state.ledger.locations), guidance)})
+			messages = append(messages, chat.Message{Role: "user", Content: fmt.Sprintf("You have %d model turns remaining and %d observed locations. Do not repeat completed searches.%s Submit all verified evidence as soon as the requested coverage is sufficient.", remaining, len(state.ledger.locations), guidance)})
 		}
 		messages = compactConversation(messages, s.cfg.ContextTokens*2)
 		if conversationBytes(messages) > s.cfg.ContextTokens*3 {
@@ -137,15 +133,15 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 			turnTools = nil
 			format = cmd.submitSchema
 			catalog, _ := json.Marshal(state.ledger.catalog())
-			messages = []ollama.Message{messages[0], messages[1], {Role: "user", Content: "Investigation is over. Return only the required JSON using relevant refs from this complete observed-location catalog. For a change set, the result is incomplete if it omits any observed requested category: exact route excerpt, controller method, controller service interface, service method, repository method, repository interface, request/item/response DTOs, domain model, status constant, closest test file setup or analogous tests, generated mock method, and application dependency wiring. Select the mock method rather than its constructor. Select application wiring rather than only the service or repository constructor. Never substitute a similarly named but unrelated route, test, mock, or constructor. Select the smallest complete set, not adjacent helpers. Do not quote code. Markdown refs require an exact quote from content.\n" + string(catalog)}}
+			messages = []chat.Message{messages[0], messages[1], {Role: "user", Content: "Investigation is over. Return only the required JSON using relevant refs from this complete observed-location catalog. For a change set, the result is incomplete if it omits any observed requested category: exact route excerpt, controller method, controller service interface, service method, repository method, repository interface, request/item/response DTOs, domain model, status constant, closest test file setup or analogous tests, generated mock method, and application dependency wiring. Select the mock method rather than its constructor. Select application wiring rather than only the service or repository constructor. Never substitute a similarly named but unrelated route, test, mock, or constructor. Select the smallest complete set, not adjacent helpers. Do not quote code. Markdown refs require an exact quote from content.\n" + string(catalog)}}
 		}
 		notify(ctx, sink, "model")
-		response, err := s.cfg.Chat.Chat(ctx, ollama.ChatRequest{Messages: messages, Tools: turnTools, Format: format})
+		response, err := s.cfg.Chat.Chat(ctx, chat.Request{Messages: messages, Tools: turnTools, Format: format})
 		if err != nil {
-			return nil, fmt.Errorf("ollama agent turn %d: %w", turn, err)
+			return nil, fmt.Errorf("chat agent turn %d: %w", turn, err)
 		}
-		state.prompt += response.PromptEvalCount
-		state.output += response.EvalCount
+		state.prompt += response.PromptTokens
+		state.output += response.OutputTokens
 		messages = append(messages, response.Message)
 		if len(response.Message.ToolCalls) == 0 {
 			if len(format) != 0 {
@@ -159,7 +155,7 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 			if plainReplies > 1 {
 				return nil, errors.New("model did not call submit_result")
 			}
-			messages = append(messages, ollama.Message{Role: "user", Content: "Do not answer with text. Continue with tools and finish by calling submit_result."})
+			messages = append(messages, chat.Message{Role: "user", Content: "Do not answer with text. Continue with tools and finish by calling submit_result."})
 			continue
 		}
 		for _, call := range response.Message.ToolCalls {
@@ -172,12 +168,12 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 				if invalidSubmissions > 1 {
 					return nil, fmt.Errorf("validate model result: %w", finishErr)
 				}
-				messages = append(messages, toolMessage("submit_result", errorObservation(finishErr)))
+				messages = append(messages, call.Result(errorObservation(finishErr)))
 				continue
 			}
 			key := fmt.Sprintf("%s\x00%s\x00%d", call.Function.Name, call.Function.Arguments, state.ledger.generation)
 			if seen[key] {
-				messages = append(messages, toolMessage(call.Function.Name, `{"error":"identical tool call already completed"}`))
+				messages = append(messages, call.Result(`{"error":"identical tool call already completed"}`))
 				continue
 			}
 			seen[key] = true
@@ -185,14 +181,10 @@ func (s *Service) run(ctx context.Context, cmd command, arguments any, sink core
 			notify(ctx, sink, call.Function.Name)
 			observation := s.executeTool(ctx, call, state.ledger, sink)
 			state.toolTime += time.Since(started)
-			messages = append(messages, toolMessage(call.Function.Name, observation))
+			messages = append(messages, call.Result(observation))
 		}
 	}
 	return nil, fmt.Errorf("model agent turn limit exceeded after %d turns with %d observed locations, %d prompt tokens, and %d output tokens", maxTurns, len(state.ledger.locations), state.prompt, state.output)
-}
-
-func toolMessage(name, content string) ollama.Message {
-	return ollama.Message{Role: "tool", ToolName: name, Content: content}
 }
 
 func errorObservation(err error) string {
@@ -200,13 +192,13 @@ func errorObservation(err error) string {
 	return string(encoded)
 }
 
-func conversationBytes(messages []ollama.Message) int {
+func conversationBytes(messages []chat.Message) int {
 	encoded, _ := json.Marshal(messages)
 	return len(encoded)
 }
 
-func compactConversation(messages []ollama.Message, target int) []ollama.Message {
-	result := append([]ollama.Message(nil), messages...)
+func compactConversation(messages []chat.Message, target int) []chat.Message {
+	result := append([]chat.Message(nil), messages...)
 	latestAssistant := -1
 	for index := len(result) - 1; index >= 0; index-- {
 		if result[index].Role == "assistant" {
@@ -234,7 +226,7 @@ func compactConversation(messages []ollama.Message, target int) []ollama.Message
 	return result
 }
 
-func stripObservationSource(message *ollama.Message) {
+func stripObservationSource(message *chat.Message) {
 	var observation searchObservation
 	if json.Unmarshal([]byte(message.Content), &observation) != nil || observation.Results == nil {
 		return
@@ -290,8 +282,8 @@ func strictChangeSetRequested(question string) bool {
 	return false
 }
 
-func withoutTool(items []ollama.Tool, name string) []ollama.Tool {
-	result := make([]ollama.Tool, 0, len(items))
+func withoutTool(items []chat.Tool, name string) []chat.Tool {
+	result := make([]chat.Tool, 0, len(items))
 	for _, item := range items {
 		if item.Function.Name != name {
 			result = append(result, item)

@@ -27,7 +27,7 @@ For each paired run compute 100 × (baseline primary input − candidate primary
 
 ## Pending verification
 
-- Live Qwen4 capability negotiation, host-specific smoke checks and actual MCP-backed generation.
+- Complete signed-in host checks, delegation comparisons and actual MCP-backed generation.
 - Representative database load, writer contention, migration and rollback rehearsals.
 - Read-only Python and Next.js comparisons, followed by the isolated workspace check.
 - End-to-end cost, quality and latency evidence for each release candidate.
@@ -55,3 +55,13 @@ On isolated copies, the existing direct benchmark reported no failures, stale ra
 | library | 1347 | 120 |
 
 The regular and race-enabled MCP tests used one disposable local ClickHouse database. Direct search reuses two parallel lexical queries after delta synchronization, with up to 50 results each and the existing 5,000-row code pool. The default driver pool permits 10 open connections. Graph resolution stays in memory. Verification reads each selected file once per pass under a 32 MiB cap. There is no new migration, transaction or publication lock. The existing manifest-last writer remains in use. Cross-process contention, large-project load and complete hosted token counts remain unverified. Disable direct mode to return to legacy behavior.
+
+## Stage 3 verification
+
+The [ranking integration test](../../../internal/mcpserver/ranking_integration_test.go) used typed MCP, a disposable ClickHouse database and separate HTTP fixtures for chat and embeddings. Refresh sent one document batch and no chat. A search with no in-scope candidates sent no chat. Each eligible search used one ranking turn. Unknown references produced a warning and direct evidence. Adapter tests also covered Ollama tools, OpenAI-compatible tool IDs and string arguments, strict JSON, truncated responses, deadlines, redirects and rejection of an unsupported reasoning option.
+
+The integrated `probe-chat` sent synthetic references only to Basalt `qwen4-35b-a3b`. Required tool submission with low reasoning returned the requested order in 1.605 seconds with 280 prompt and 47 completion tokens. Strict JSON schema took 1.733 seconds with 41 and 222 tokens. This shows the endpoint accepted the option. Its internal reasoning behavior is unverified. A separate 50 ms socket timeout stopped the client after 87 ms wall time. Usage for that attempt and remote cancellation are unknown.
+
+The [shared delivery fixture](../../../docs/integrations/profiles.md) ran in direct mode. Signed-in Codex CLI 0.162.1 listed all four tools through an ephemeral app-server thread without a model turn. Status showed indexing, search returned ready evidence including `delivery.Confirm` in 33 ms and impact returned four matches in 100 ms. The serialized app-server results measured 706, 5,450 and 2,405 bytes respectively in the smoke harness. Claude Code 2.1.81 and OpenCode 1.18.16 both connected using isolated client settings. Claude reported signed out and OpenCode listed no saved login. These were connection checks only. Gemini CLI was unavailable. Tasks 3.3 and 3.4 remain open for full signed-in execution and a measured authorized worker comparison. No savings claim follows from these checks.
+
+The existing retrieval and hash verification paths still own scope and freshness. One request can send up to 12,000 candidate bytes for one 1,024-token ranking turn under the 10-second refinement deadline. Provider calls run outside write transactions. No new SQL, migration, lock or deployment step is required. Production load and provider capacity remain unknown. Restart with `CODEWEFT_MODE=direct` to disable ranking and document embeddings.

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/agent"
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/benchmark"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
@@ -32,6 +33,20 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	command := args[0]
+	if command == "probe-chat" {
+		if len(args) != 1 {
+			return errors.New("probe-chat takes no project or arguments")
+		}
+		profile, err := config.ChatProfile(os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		result, err := agent.ProbeChat(ctx, profile)
+		if err != nil {
+			return err
+		}
+		return printJSON(os.Stdout, result)
+	}
 	if command != "serve" && command != "index" && command != "search" && command != "status" && command != "benchmark" && command != "purge" {
 		return fmt.Errorf("unknown command %q", command)
 	}

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/graph"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
-	"github.com/ratibordas/go-mcp-codeweft/internal/ollama"
 )
 
 type ledger struct {
@@ -73,8 +73,8 @@ func locationKey(filePath, symbol string, start, end uint32) string {
 	return fmt.Sprintf("%s\x00%s\x00%d\x00%d", filePath, symbol, start, end)
 }
 
-func (s *Service) repositoryTools() []ollama.Tool {
-	return []ollama.Tool{
+func (s *Service) repositoryTools() []chat.Tool {
+	return []chat.Tool{
 		tool("project_index_status", "Inspect current indexing state, progress, throughput, ETA, pending paths, and generation.", `{"type":"object","additionalProperties":false}`),
 		tool("project_refresh", "Run or join a delta or full project index refresh.", `{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["delta","full"]}}}`),
 		tool("search_code", "Search current code and SQL. Returns short source excerpts internally for reasoning.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":16}}}`),
@@ -83,11 +83,11 @@ func (s *Service) repositoryTools() []ollama.Tool {
 	}
 }
 
-func tool(name, description, schema string) ollama.Tool {
-	return ollama.Tool{Type: "function", Function: ollama.Function{Name: name, Description: description, Parameters: json.RawMessage(schema)}}
+func tool(name, description, schema string) chat.Tool {
+	return chat.Tool{Type: "function", Function: chat.Function{Name: name, Description: description, Parameters: json.RawMessage(schema)}}
 }
 
-func (s *Service) executeTool(ctx context.Context, call ollama.ToolCall, l *ledger, sink core.ProgressSink) string {
+func (s *Service) executeTool(ctx context.Context, call chat.ToolCall, l *ledger, sink core.ProgressSink) string {
 	var result any
 	var err error
 	switch call.Function.Name {

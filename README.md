@@ -30,6 +30,10 @@ Set `CODEWEFT_MODE=direct` in the server process environment to run all four too
 
 For change coverage, call `search_context` with a concrete identifier or route in the question and `"intent":"change"`. Use `"intent":"lookup"` for ordinary search. Omitting intent allows simple English and Russian change terms to trigger coverage. Codeweft checks the current bytes and index hash for each location. Role labels use static patterns. Check `gaps` for missing, pending, uncertain or truncated roles and `freshness.pending` for excluded files. The estimated token budget covers the summary, locations and gaps. Timing, freshness and protocol overhead count separately toward actual client usage.
 
+## Optional ranking and client profiles
+
+Set `CODEWEFT_MODE=rerank` for direct retrieval with up to one chat request to reorder verified search locations. Keep host delegation disabled in this mode. Ollama is the default ranking provider. For a trusted OpenAI-compatible service such as Basalt Qwen4, run the synthetic `codeweft probe-chat` check first. See [client setup and model policy](docs/integrations/profiles.md) for environment variables, trust settings, document embeddings and the same public fixture for Codex, Claude Code, Gemini CLI and OpenCode.
+
 ## Ollama models
 
 The default generation model is `qwen3.6:35b-a3b-q4_K_M`; the default 1,024-dimension embedding model is `qwen3-embedding:0.6b`. Model calls use Ollama's native `/api/chat` tool calling with a 65,536-token context and an 8,192-token per-turn output limit. Calls are serialized with embedding requests so they do not compete for GPU and system memory. Legacy MCP commands require the generation model. Document-vector failure degrades only the model's `search_docs` capability to Markdown full-text search.
@@ -75,7 +79,7 @@ Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` pr
 
 Legacy commands use the same model-owned loop with up to three investigation turns followed by one schema-constrained final turn. The model can call `project_index_status`, `project_refresh`, `search_code`, `search_docs`, and `graph_neighbors` internally. Graph rows, short search excerpts, and embeddings reduce the amount of repository text sent to the local model; they do not bypass the model or become the final MCP answer. Consumed source excerpts are removed from later model turns while their location metadata and short server-issued refs remain available. The model submits only those refs; Codeweft resolves them to paths, symbols, relations, and line ranges that still match the active file hash. Unknown or stale refs are omitted with a warning instead of discarding the verified subset.
 
-Search and impact timing includes `model_turns`, `prompt_tokens`, and `output_tokens`. These are Ollama's local-model counters and do not represent vendor-model usage.
+Search and impact timing includes `model_turns`, `prompt_tokens`, and `output_tokens`. These are server-side provider counters. Host and worker usage are separate. A provider response with no counters reports zero, so treat those costs as unknown.
 
 ## Using Codeweft from an agent
 

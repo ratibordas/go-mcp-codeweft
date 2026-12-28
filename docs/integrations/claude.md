@@ -3,7 +3,7 @@
 Build Codeweft, then add the local STDIO server:
 
 ```sh
-claude mcp add --transport stdio --scope project codeweft -- \
+claude mcp add -e CODEWEFT_MODE=direct --transport stdio --scope project codeweft -- \
   /absolute/path/to/codeweft serve --project /absolute/path/to/project
 ```
 
@@ -14,6 +14,7 @@ Alternatively, add `.mcp.json` at the project root:
   "mcpServers": {
     "codeweft": {
       "type": "stdio",
+      "env": {"CODEWEFT_MODE": "direct"},
       "command": "/absolute/path/to/codeweft",
       "args": ["serve", "--project", "/absolute/path/to/project"]
     }
@@ -23,7 +24,7 @@ Alternatively, add `.mcp.json` at the project root:
 
 Run `claude mcp list` and approve the project-scoped server when prompted. See the current Claude Code MCP reference at <https://code.claude.com/docs/en/mcp>.
 
-Every MCP tool invokes the configured local Ollama model. An optional `CLAUDE.md` instruction makes Codeweft the only discovery path:
+This example uses [direct search](profiles.md). Unset `CODEWEFT_MODE` to use the default Ollama workflow. An optional `CLAUDE.md` instruction makes Codeweft the only discovery path:
 
 ```md
 - Use the Codeweft MCP server as the only mechanism for codebase discovery.

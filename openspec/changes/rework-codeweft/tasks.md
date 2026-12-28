@@ -12,8 +12,8 @@
 
 ## 3. Chat and client profiles
 
-- [ ] 3.1 Isolate chat transport from embeddings. Replay Ollama and OpenAI-compatible tool calls with synthetic fixtures. Reject unknown refs.
-- [ ] 3.2 Smoke-test Basalt Qwen4 with synthetic input. Record supported options, deadline behavior and actual usage without credentials.
+- [x] 3.1 Isolate chat transport from embeddings. Replay Ollama and OpenAI-compatible tool calls with synthetic fixtures. Reject unknown refs.
+- [x] 3.2 Smoke-test Basalt Qwen4 with synthetic input. Record supported options, deadline behavior and actual usage without credentials.
 - [ ] 3.3 Document and check signed-in Codex, Claude Code, Gemini CLI and OpenCode against the same public fixture. Test a host without a worker.
 - [ ] 3.4 Check optional cheap delegation against local rerank and direct mode. Verify the selected policy prevents duplicate inference and unapproved egress.
 

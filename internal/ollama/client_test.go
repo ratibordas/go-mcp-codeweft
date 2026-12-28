@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ratibordas/go-mcp-codeweft/internal/chat"
 	"github.com/ratibordas/go-mcp-codeweft/internal/config"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
@@ -170,9 +171,9 @@ func TestChatUsesNativeToolCalling(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), ChatRequest{
-		Messages: []Message{{Role: "user", Content: "find Run"}},
-		Tools:    []Tool{{Type: "function", Function: Function{Name: "search_code", Parameters: json.RawMessage(`{"type":"object"}`)}}},
+	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), chat.Request{
+		Messages: []chat.Message{{Role: "user", Content: "find Run"}},
+		Tools:    []chat.Tool{{Type: "function", Function: chat.Function{Name: "search_code", Parameters: json.RawMessage(`{"type":"object"}`)}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -196,8 +197,8 @@ func TestChatSendsSchemaFormat(t *testing.T) {
 	defer srv.Close()
 
 	schema := json.RawMessage(`{"type":"object","properties":{"refs":{"type":"array"}}}`)
-	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), ChatRequest{
-		Messages: []Message{{Role: "user", Content: "select"}}, Format: schema,
+	response, err := New(testConfig(srv.URL), srv.Client()).Chat(context.Background(), chat.Request{
+		Messages: []chat.Message{{Role: "user", Content: "select"}}, Format: schema,
 	})
 	if err != nil {
 		t.Fatal(err)

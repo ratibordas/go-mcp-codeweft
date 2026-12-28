@@ -54,12 +54,12 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 	models := ollama.New(cfg.Ollama, nil)
 	var embedder core.Embedder = models
-	if cfg.Mode == "direct" {
+	if cfg.Mode == "direct" || (cfg.Mode == "rerank" && !cfg.DocumentEmbeddings) {
 		embedder = nil
 	}
 	idx := indexer.New(indexer.Config{
 		ProjectID: projectID, Root: cfg.ProjectRoot, Index: cfg.Index,
-		TextOnly: cfg.Mode == "direct", Store: indexer.NewStoreAdapter(database), Embedder: embedder,
+		TextOnly: embedder == nil, Store: indexer.NewStoreAdapter(database), Embedder: embedder,
 	})
 	if err := idx.Initialize(ctx); err != nil {
 		return closeOnError(err)
@@ -72,8 +72,14 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		ProjectID: projectID, Root: cfg.ProjectRoot, Chat: models, Index: idx, Store: database, Embedder: embedder,
 		MaxTokens: cfg.Retrieval.MaxTokens, ContextTokens: cfg.Ollama.ContextTokens,
 	}
-	if cfg.Mode == "direct" {
+	if cfg.Mode == "direct" || cfg.Mode == "rerank" {
 		agentCfg.Direct = retriever
+	}
+	if cfg.Mode == "rerank" {
+		if cfg.CompatibleChat != nil {
+			agentCfg.Chat = *cfg.CompatibleChat
+		}
+		agentCfg.Refiner = agent.NewRefiner(agentCfg.Chat)
 	}
 	modelAgent := agent.New(agentCfg)
 	return &App{ProjectID: projectID, Store: database, Index: idx, Retrieval: retriever, Agent: modelAgent, InitialMode: initialMode(idx.Manifest())}, nil
