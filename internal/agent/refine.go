@@ -23,7 +23,7 @@ func (r *Reranker) Refine(ctx context.Context, question string, items []core.Can
 	remaining := candidateBytes - len(question)
 	byRef := make(map[string]core.Candidate)
 	for _, item := range items {
-		data, _ := json.Marshal(core.Candidate{Ref: item.Ref, Path: item.Path, Symbol: item.Symbol, Type: item.Type, Relation: item.Relation, Heading: item.Heading, StartLine: item.StartLine, EndLine: item.EndLine})
+		data, _ := json.Marshal(core.Candidate{RepositoryID: item.RepositoryID, Direction: item.Direction, Ref: item.Ref, Path: item.Path, Symbol: item.Symbol, Type: item.Type, Relation: item.Relation, Heading: item.Heading, StartLine: item.StartLine, EndLine: item.EndLine})
 		remaining -= len(data) + 1
 		if remaining < 0 {
 			break
