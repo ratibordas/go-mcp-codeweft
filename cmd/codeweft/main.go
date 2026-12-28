@@ -20,7 +20,7 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/spec"
 )
 
-const version = "dev"
+var version = "dev"
 
 func main() {
 	if err := run(context.Background(), os.Args[1:]); err != nil {
@@ -38,6 +38,13 @@ func runTo(ctx context.Context, args []string, stdout io.Writer) error {
 		return nil
 	}
 	command := args[0]
+	if command == "version" || command == "--version" {
+		if len(args) != 1 {
+			return errors.New("version takes no arguments")
+		}
+		_, err := fmt.Fprintln(stdout, version)
+		return err
+	}
 	if command == "snapshot" {
 		return snapshotCommand(ctx, args[1:], stdout)
 	}

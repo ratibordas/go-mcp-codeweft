@@ -16,6 +16,15 @@ func TestRunHandlesHelpAndRejectsUnknownCommands(t *testing.T) {
 	}
 }
 
+func TestVersionOffline(t *testing.T) {
+	for _, arg := range []string{"version", "--version"} {
+		var b strings.Builder
+		if err := runTo(t.Context(), []string{arg}, &b); err != nil || b.String() != version+"\n" {
+			t.Fatal(err, b.String())
+		}
+	}
+}
+
 func TestRunValidatesBeforeOpeningExternalServices(t *testing.T) {
 	for _, args := range [][]string{{"serve"}, {"search", "--project", "/tmp"}, {"purge", "--project", "/tmp"}} {
 		err := run(context.Background(), args)
