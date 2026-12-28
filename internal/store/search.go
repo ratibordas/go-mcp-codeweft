@@ -330,7 +330,11 @@ func rankLexical(candidates []core.Candidate, limit int) []core.Candidate {
 		diverse = append(diverse, candidate)
 	}
 	candidates = append(diverse, deferred...)
-	limit = boundedLimit(limit)
+	if limit > 50 {
+		limit = min(limit, 256)
+	} else {
+		limit = boundedLimit(limit)
+	}
 	if len(candidates) > limit {
 		candidates = candidates[:limit]
 	}

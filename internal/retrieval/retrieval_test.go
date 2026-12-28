@@ -98,6 +98,27 @@ func TestRetrieveSendsOnlyMeaningfulTermsToFullTextSearch(t *testing.T) {
 	}
 }
 
+func TestFocusedChangeRespectsWorkspaceShares(t *testing.T) {
+	store := &fakeSearchStore{}
+	service := New(Config{ProjectID: "p", Freshener: &fakeFreshener{}, Store: store})
+	req := core.SearchRequest{Intent: "change", Question: "GET void invoices with invoice_history tests"}
+	if _, err := service.Retrieve(t.Context(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if store.codeLimit != 256 || store.docsLimit != 50 {
+		t.Fatalf("single project limits = %d, %d", store.codeLimit, store.docsLimit)
+	}
+	for _, projects := range []int{1, 2, 3} {
+		share := &fakeSearchStore{}
+		if _, err := service.RetrieveShare(t.Context(), req, nil, projects, share); err != nil {
+			t.Fatal(err)
+		}
+		if share.codeLimit != 50/projects || share.docsLimit != 50/projects {
+			t.Fatalf("%d projects: shared limits = %d, %d", projects, share.codeLimit, share.docsLimit)
+		}
+	}
+}
+
 func TestRetrieveAddsGraphNeighborsAtDepthTwo(t *testing.T) {
 	units := []core.CodeUnit{
 		{ID: "A", Name: "Handle", QualifiedName: "api.Handle", Path: "api.go", Source: "func Handle()", Weight: 1},
@@ -359,19 +380,22 @@ func (f *fakeFreshener) Status() core.IndexStatus {
 }
 
 type fakeSearchStore struct {
-	code, docs, vectors []core.Candidate
-	vectorErr           error
-	paths               []string
-	query               string
+	code, docs, vectors  []core.Candidate
+	codeLimit, docsLimit int
+	vectorErr            error
+	paths                []string
+	query                string
 }
 
-func (s *fakeSearchStore) SearchCode(_ context.Context, _ string, query, _ string, paths []string, _ int) ([]core.Candidate, error) {
+func (s *fakeSearchStore) SearchCode(_ context.Context, _ string, query, _ string, paths []string, limit int) ([]core.Candidate, error) {
+	s.codeLimit = limit
 	s.paths = append([]string(nil), paths...)
 	s.query = query
 	return append([]core.Candidate(nil), s.code...), nil
 }
 
-func (s *fakeSearchStore) SearchDocsFTS(_ context.Context, _ string, _ string, paths []string, _ int) ([]core.Candidate, error) {
+func (s *fakeSearchStore) SearchDocsFTS(_ context.Context, _ string, _ string, paths []string, limit int) ([]core.Candidate, error) {
+	s.docsLimit = limit
 	return append([]core.Candidate(nil), s.docs...), nil
 }
 

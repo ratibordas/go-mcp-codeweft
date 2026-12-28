@@ -65,6 +65,8 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 	if s == nil || s.cfg.Freshener == nil || s.cfg.Store == nil {
 		return core.RetrievalResult{}, errors.New("retrieval service is not configured")
 	}
+	// Workspace calls supply a shared store even for a single selection.
+	workspace := lexical != nil || projects > 1
 	if lexical == nil {
 		lexical = s.cfg.Store
 	}
@@ -111,6 +113,18 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 	terms := extractTerms(req.Question)
 	query := fullTextQuery(terms, req.Question)
 	rankQuery := rankingQuery(terms, query)
+	var focus changeFocus
+	codeLimit := 50 / projects
+	if req.Intent == "change" {
+		focus = focusChange(req.Question, terms)
+		if focus.subject != "" {
+			terms = focus.terms
+			query, rankQuery = focus.subject, rankingQuery(terms, query)
+			if !workspace {
+				codeLimit = 256
+			}
+		}
+	}
 
 	type searchResult struct {
 		kind       string
@@ -119,7 +133,7 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 	}
 	results := make(chan searchResult, 3)
 	go func() {
-		items, searchErr := lexical.SearchCode(ctx, s.cfg.ProjectID, query, rankQuery, searchPaths, 50/projects)
+		items, searchErr := lexical.SearchCode(ctx, s.cfg.ProjectID, query, rankQuery, searchPaths, codeLimit)
 		results <- searchResult{kind: "code", candidates: items, err: searchErr}
 	}()
 	go func() {
@@ -162,7 +176,11 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 			continue
 		}
 		if req.Intent == "change" && kind == "code" {
-			result.candidates = matchSubjects(result.candidates, terms)
+			if focus.subject != "" {
+				result.candidates = focus.filter(result.candidates)
+			} else {
+				result.candidates = matchSubjects(result.candidates, terms)
+			}
 		}
 		if len(result.candidates) != 0 {
 			lists = append(lists, result.candidates)
@@ -193,9 +211,19 @@ func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sin
 	if req.Intent != "change" {
 		candidates = filterRouteIntent(candidates, terms)
 	}
+	if focus.subject != "" {
+		candidates = focus.filter(candidates)
+	}
 	candidates = concreteLocations(candidates)
 	for index := range candidates {
-		candidates[index] = focusCandidate(candidates[index], terms)
+		if focus.subject != "" {
+			candidates[index] = focus.location(candidates[index])
+		} else {
+			candidates[index] = focusCandidate(candidates[index], terms)
+		}
+	}
+	if focus.subject != "" {
+		candidates = focus.flow(candidates)
 	}
 	candidates = withinCandidateBudget(candidates, candidateTokenBudget/projects)
 	sort.Strings(warnings)
