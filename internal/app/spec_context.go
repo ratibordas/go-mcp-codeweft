@@ -18,6 +18,7 @@ import (
 // The public graph contains answer-local references only. A shared node can
 // participate in multiple traces without duplicating its path or losing edges.
 type SpecContext struct {
+	Checks       []string               `json:"checks,omitempty"`
 	Repositories []core.RepositoryState `json:"repositories"`
 	Locations    []SpecLocation         `json:"locations"`
 	Links        []SpecLink             `json:"links"`
@@ -344,6 +345,7 @@ func (p *specPack) add(c core.Candidate, role, from string) string {
 
 func (p *specPack) finish() SpecContext {
 	out := p.out
+	out.Checks = specChecks(out.Links)
 	out.Coverage = checkEvidence(out.Repositories, p.evidence, true, out.Budget.Truncated, p.traces, graph.Both)
 	for _, s := range out.Repositories {
 		if !slices.ContainsFunc(p.traces, func(t Trace) bool { return t.RepositoryID == s.RepositoryID }) {
@@ -355,4 +357,28 @@ func (p *specPack) finish() SpecContext {
 		out.Coverage.Next = "Use read_path to inspect gaps, boundary calls, alternative paths, grouping keys and test assertions. Inferred links are hints."
 	}
 	return out
+}
+
+// Give clients a short reading order from retained references only. Never
+// embed arbitrary repository text into the instructions or claim proof here.
+func specChecks(links []SpecLink) []string {
+	var checks []string
+	find := func(match func(SpecLink) bool) string {
+		for _, l := range links {
+			if match(l) {
+				return l.Origin + " / " + l.Target
+			}
+		}
+		return ""
+	}
+	if pair := find(func(l SpecLink) bool { return l.Flow == "group_key" }); pair != "" {
+		checks = append(checks, pair+": inspect and cite the grouping key. Which scope fields are missing in each branch? Check mixed groups before filtering.")
+	}
+	if pair := find(func(l SpecLink) bool { return l.Relation == "file_model" }); pair != "" {
+		checks = append(checks, pair+": verify persisted fields and flags. Check callers that bypass the usual record selection, retries and final effects.")
+	}
+	if pair := find(func(l SpecLink) bool { return l.Relation == "http_candidate" || l.Relation == "fetches" }); pair != "" {
+		checks = append(checks, pair+": verify client and handler, route, authorization and scope source.")
+	}
+	return checks
 }

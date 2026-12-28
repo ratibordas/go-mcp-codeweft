@@ -95,7 +95,7 @@ func workspaceImpactText(r core.ImpactResult) *mcp.CallToolResult {
 }
 
 func specText(r app.SpecContext) *mcp.CallToolResult {
-	return workspaceText(r.Repositories, r.Coverage, r.Budget, nil, nil, core.Timing{}, func(ref func(fileKey) string, b *strings.Builder) {
+	result := workspaceText(r.Repositories, r.Coverage, r.Budget, nil, nil, core.Timing{}, func(ref func(fileKey) string, b *strings.Builder) {
 		for _, n := range r.Locations {
 			f := ref(fileKey{n.RepositoryID, n.Path, n.ReadPath, n.FileHash})
 			writeLocation(b, core.Evidence{ID: n.Ref, Role: n.Role, Path: f, Symbol: n.Symbol, StartLine: n.StartLine, EndLine: n.EndLine})
@@ -114,4 +114,9 @@ func specText(r app.SpecContext) *mcp.CallToolResult {
 			b.WriteByte('\n')
 		}
 	})
+	if len(r.Checks) > 0 {
+		text := result.Content[0].(*mcp.TextContent)
+		text.Text = "Verify in source before drafting:\n" + strings.Join(r.Checks, "\n") + "\n" + text.Text
+	}
+	return result
 }

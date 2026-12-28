@@ -97,7 +97,7 @@ func TestSpecContextFlowAndConcurrentClients(t *testing.T) {
 			return ""
 		}
 		text := r.Content[0].(*mcp.TextContent).Text
-		if strings.Contains(text, "hash=") || !strings.Contains(text, "flow=group_key") || !strings.Contains(text, "orders.Batch.key") || !strings.Contains(text, "api/test") {
+		if !strings.HasPrefix(text, "Verify in source before drafting:") || !strings.Contains(text, "inspect and cite the grouping key") || strings.Contains(text, "hash=") || !strings.Contains(text, "flow=group_key") || !strings.Contains(text, "orders.Batch.key") || !strings.Contains(text, "api/test") {
 			t.Error(text)
 		}
 		return text

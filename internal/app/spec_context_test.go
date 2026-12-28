@@ -66,3 +66,14 @@ func TestSpecWalkScopeAndHints(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestSpecChecksKeepOnlyRetainedReferences(t *testing.T) {
+	links := []SpecLink{{Origin: "N1", Target: "N2", Flow: "group_key"}, {Origin: "N3", Target: "N2", Flow: "group_key"}, {Origin: "N1", Target: "N5", Relation: "file_model"}, {Origin: "N4", Target: "N1", Relation: "http_candidate"}}
+	got := specChecks(links)
+	if len(got) != 3 || !strings.Contains(got[0], "N1 / N2") || !strings.Contains(got[1], "N1 / N5") || !strings.Contains(got[2], "N4 / N1") {
+		t.Fatal(got)
+	}
+	if len(specChecks(nil)) != 0 {
+		t.Fatal("invented checks")
+	}
+}
