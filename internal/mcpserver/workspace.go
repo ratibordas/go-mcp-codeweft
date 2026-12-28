@@ -24,7 +24,8 @@ type workspaceSearch struct {
 
 type specInput struct {
 	workspaceScope
-	Question      string `json:"question" jsonschema:"concise behavior and domain terms in the source language (usually English), no starting symbols needed"`
+	Query         string `json:"query,omitempty" jsonschema:"alternative to question; provide only one"`
+	Question      string `json:"question,omitempty" jsonschema:"concise behavior and domain terms in the source language (usually English), no starting symbols needed"`
 	MaxTokens     int    `json:"max_tokens,omitempty" jsonschema:"shared location and link budget, default 3500"`
 	IncludeHashes bool   `json:"include_hashes,omitempty" jsonschema:"include file hashes for private attachments"`
 }
@@ -43,8 +44,14 @@ type workspaceRefresh struct {
 
 func registerWorkspace(server *mcp.Server, ws *app.Workspace) {
 	compact := os.Getenv("CODEWEFT_COMPACT") == "true"
-	mcp.AddTool(server, &mcp.Tool{Name: "spec_context", Description: "Start a spec or plan in one call. Discover entry points, callers, downstream effects, HTTP and grouping hints across selected repositories. Use read_path verbatim for focused source reads. Check coverage.missing and verify inferred links, grouping keys, alternative paths and tests."},
+	mcp.AddTool(server, &mcp.Tool{Name: "spec_context", Description: "Start a spec or plan in one call with repository_ids and question. Discover entry points, callers, downstream effects, HTTP and grouping hints across selected repositories. Use read_path verbatim for focused source reads. Check coverage.missing and verify inferred links, grouping keys, alternative paths and tests."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, app.SpecContext, error) {
+			if in.Query != "" {
+				if in.Question != "" {
+					return nil, app.SpecContext{}, errors.New("provide only question or query")
+				}
+				in.Question = in.Query
+			}
 			out, err := ws.SpecContext(ctx, in.IDs, in.Question, in.MaxTokens, in.IncludeHashes, progressSink(req))
 			if err != nil {
 				return nil, app.SpecContext{}, err

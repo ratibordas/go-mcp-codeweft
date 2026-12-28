@@ -78,7 +78,7 @@ Set `CODEWEFT_COMPACT=true` before starting the workspace server. Search and imp
 
 ## One-call spec context
 
-Call `spec_context` with selected `repository_ids` and a short `question` in the source language (up to 4096 bytes). It always uses direct retrieval, even with adaptive ranking enabled. No origin, model, source upload, refresh request or additional configuration is required. Existing project-only clients continue using search and impact.
+Call `spec_context` with selected `repository_ids` and a short `question` in the source language (up to 4096 bytes). It always uses direct retrieval, even with adaptive ranking enabled. The compatibility alias `query` is accepted in place of `question`. Two nonempty values are rejected. No origin, model, source upload, refresh request or additional configuration is required. Existing project-only clients continue using search and impact.
 
 The compact text and structured graph describe the same locations. In `links`, `direction` is relative to `origin`. An upstream target is a caller. `call_line` belongs to the caller. Use `read_path` from the sibling parent. Only reuse N and F references within one response. Save structured content privately with `include_hashes: true` for a point-in-time attachment. Use named snapshot plans for CLI comparisons. No source excerpts are returned.
 

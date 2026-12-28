@@ -15,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ratibordas/go-mcp-codeweft/internal/app"
+	"github.com/ratibordas/go-mcp-codeweft/internal/benchmark"
 )
 
 func TestSpecContextWorkspace(t *testing.T) {
@@ -58,6 +59,15 @@ func TestSpecContextWorkspace(t *testing.T) {
 	if _, again := query(); again != warm {
 		t.Fatal(again)
 	}
+	args["query"] = "update orders"
+	expectRefusal(t, client, "spec_context", args)
+	delete(args, "question")
+	if _, alias := query(); alias != warm {
+		t.Fatal(alias)
+	}
+	delete(args, "query")
+	expectRefusal(t, client, "spec_context", args)
+	args["question"] = "update orders"
 	args["max_tokens"] = 256
 	if small, _ := query(); !small.Budget.Truncated || small.Budget.Used > 256 || !slices.Contains(small.Coverage.Missing, "search/truncated") {
 		t.Fatal(small)
@@ -124,5 +134,34 @@ func TestSpecContextParsedContract(t *testing.T) {
 	callTool(t, client, "spec_context", map[string]any{"repository_ids": []string{"web", "api"}, "question": "list orders"}, &got)
 	if !slices.ContainsFunc(got.Links, func(l app.SpecLink) bool { return l.Resolution == "contract" && l.Relation == "fetches" }) || slices.Contains(got.Coverage.Missing, "web/contract") {
 		t.Fatal(got)
+	}
+}
+
+func TestSpecContextPublicFixtures(t *testing.T) {
+	for _, name := range []string{"delivery", "library", "parcel"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join("../../testdata/benchmark", name)
+			suite, err := benchmark.LoadSuite(dir + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.CopyFS(root, os.DirFS(dir)); err != nil {
+				t.Fatal(err)
+			}
+			client := workspaceClient(t, map[string]string{name: root})
+			var result app.SpecContext
+			callTool(t, client, "spec_context", map[string]any{"repository_ids": []string{name}, "question": suite[0].Question}, &result)
+			for _, want := range suite[0].ExpectedRoles {
+				if !slices.ContainsFunc(result.Locations, func(n app.SpecLocation) bool {
+					return n.Path == want.Path && n.Symbol == want.Symbol && n.RepositoryID == name
+				}) {
+					t.Errorf("missing %s %s", want.Path, want.Symbol)
+				}
+			}
+			if !slices.ContainsFunc(result.Links, func(e app.SpecLink) bool { return e.Relation == "calls" && e.Resolution == "local" && e.CallLine > 0 }) {
+				t.Fatal(result.Links)
+			}
+		})
 	}
 }
