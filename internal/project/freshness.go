@@ -9,7 +9,7 @@ import (
 )
 
 const ParserVersion = "2"
-const ScriptParserVersion = "3"
+const ScriptParserVersion = "4"
 
 // Upgrade only affected languages on an existing manifest.
 func (f File) ParserVersion() string {

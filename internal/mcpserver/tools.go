@@ -34,8 +34,8 @@ type searchInput struct {
 }
 
 type impactInput struct {
-	Symbol    string `json:"symbol,omitempty" jsonschema:"exact code symbol"`
-	Path      string `json:"path,omitempty" jsonschema:"project-relative code path"`
+	Symbol    string `json:"symbol,omitempty" jsonschema:"Exact unique symbol from search_context. Omit path when using symbol."`
+	Path      string `json:"path,omitempty" jsonschema:"Project-relative file path instead of symbol. Prefer this for duplicate names. Omit symbol."`
 	Direction string `json:"direction" jsonschema:"upstream, downstream, or both"`
 	Depth     int    `json:"depth" jsonschema:"graph depth from 1 to 2"`
 	MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"maximum location tokens from 256 to 12000"`

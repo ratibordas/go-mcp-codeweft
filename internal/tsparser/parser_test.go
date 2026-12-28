@@ -13,6 +13,16 @@ import (
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 )
 
+func TestFileRangeExcludesTrailingLineTerminator(t *testing.T) {
+	for source, want := range map[string]uint32{
+		"": 1, "x": 1, "x\n": 1, "x\r\n": 1, "x\ny": 2, "x\n\n": 2,
+	} {
+		if got := fileEndLine([]byte(source)); got != want {
+			t.Errorf("fileEndLine(%q) = %d, want %d", source, got, want)
+		}
+	}
+}
+
 func TestLanguageForAllSupportedExtensions(t *testing.T) {
 	for _, extension := range []string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".d.ts"} {
 		if languageFor(extension) == nil {

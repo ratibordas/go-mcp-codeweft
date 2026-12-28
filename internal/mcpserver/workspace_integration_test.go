@@ -70,6 +70,24 @@ func expectRefusal(t *testing.T, client *mcp.ClientSession, name string, args ma
 	}
 }
 
+func TestWorkspaceImpactByPathWithDuplicateSymbols(t *testing.T) {
+	root := t.TempDir()
+	sourceFiles(t, root, map[string]string{
+		"client.ts": "export function submit() {}\n",
+		"server.ts": "export function submit() {}\r\n",
+	})
+	client := workspaceClient(t, map[string]string{"app": root})
+	args := map[string]any{"repository_ids": []string{"app"}, "origin_repository_id": "app", "direction": "both", "depth": 1, "symbol": "submit"}
+	expectRefusal(t, client, "impact_analysis", args)
+	delete(args, "symbol")
+	args["path"] = "server.ts"
+	var impact core.ImpactResult
+	callTool(t, client, "impact_analysis", args, &impact)
+	if impact.Origin.Path != "server.ts" || impact.Origin.EndLine != 1 || impact.Origin.Generation == 0 {
+		t.Fatalf("unexpected file origin: %+v", impact.Origin)
+	}
+}
+
 func TestWorkspaceScope(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	sourceFiles(t, b, map[string]string{"private.ts": "export function secret(){}"})

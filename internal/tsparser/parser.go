@@ -1,6 +1,7 @@
 package tsparser
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -1491,10 +1492,8 @@ func nodeLinesStart(node *tree_sitter.Node) uint32 {
 }
 
 func fileEndLine(source []byte) uint32 {
-	if len(source) == 0 {
-		return 1
-	}
-	return uint32(strings.Count(string(source), "\n") + 1)
+	// Publication verifies ranges after removing the final line terminator.
+	return uint32(1 + bytes.Count(bytes.TrimSuffix(source, []byte("\n")), []byte("\n")))
 }
 
 func fieldText(node *tree_sitter.Node, field string, source []byte) string {
