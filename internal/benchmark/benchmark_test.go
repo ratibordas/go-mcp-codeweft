@@ -94,6 +94,22 @@ func TestRunRejectsShortAnswersWithoutTheConsumer(t *testing.T) {
 	}
 }
 
+func TestRoleRequiresMatchingLocation(t *testing.T) {
+	root := t.TempDir()
+	const source = "func Send() {}\n"
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := map[string]core.FileState{"a.go": {Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(source)))}}
+	q := Query{ExpectedRoles: []Role{{Role: "consumer", Path: "a.go"}}}
+	for _, role := range []string{"", "producer", "consumer"} {
+		result := core.ContextResult{Evidence: []core.Evidence{{Path: "a.go", Symbol: "Send", Role: role, StartLine: 1, EndLine: 1}}}
+		if score := Evaluate(root, q, result, manifest); score.Passed != (role == "consumer") {
+			t.Fatalf("role %q scored %+v", role, score)
+		}
+	}
+}
+
 func TestPercentile95UsesCeilingRank(t *testing.T) {
 	values := []time.Duration{5, 1, 3, 2, 4, 8, 7, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
 	if got := percentile95(values); got != 19 {

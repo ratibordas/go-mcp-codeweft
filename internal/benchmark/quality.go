@@ -63,8 +63,13 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 		seen[key] = true
 		valid = append(valid, e)
 	}
-	has := func(path, symbol string) bool {
+	has := func(path, symbol, role string) bool {
 		for _, e := range valid {
+			// An unlabelled baseline can prove a role with an explicit
+			// declaration. A path alone never identifies the consumer.
+			if role != "" && e.Role != role && (e.Role != "" || symbol == "") {
+				continue
+			}
 			if path != "" && e.Path != path && !strings.HasPrefix(e.Path, strings.TrimSuffix(path, "/")+"/") {
 				continue
 			}
@@ -75,17 +80,17 @@ func Evaluate(project string, q Query, result core.ContextResult, manifest map[s
 		return false
 	}
 	for _, path := range q.ExpectedPaths {
-		if !has(path, "") {
+		if !has(path, "", "") {
 			score.MissingPaths = append(score.MissingPaths, path)
 		}
 	}
 	for _, symbol := range q.ExpectedSymbols {
-		if !has("", symbol) {
+		if !has("", symbol, "") {
 			score.MissingSymbols = append(score.MissingSymbols, symbol)
 		}
 	}
 	for _, r := range q.ExpectedRoles {
-		if !has(r.Path, r.Symbol) {
+		if !has(r.Path, r.Symbol, r.Role) {
 			score.MissingRoles = append(score.MissingRoles, r.Role)
 		}
 	}
