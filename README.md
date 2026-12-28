@@ -86,6 +86,7 @@ codeweft serve --project PATH [--config FILE]
 codeweft index --project PATH [--config FILE] [--full]
 codeweft search --project PATH [--config FILE] --question TEXT [--max-tokens N] [--intent change] [--include-hashes]
 codeweft spec --project PATH [--config FILE] --proposal FILE --evidence FILE [--manual]
+codeweft snapshot --workspace FILE --plan FILE [--check | --previous FILE | --brief]
 codeweft compare --pairs FILE
 codeweft status --project PATH [--config FILE]
 codeweft benchmark --project PATH [--config FILE] --suite FILE
@@ -95,6 +96,8 @@ codeweft purge --project PATH [--config FILE] --yes
 Progress logs go to stderr. JSON results and MCP frames go to stdout. `purge` prints the canonical root and its SHA-256 project identity before deleting only that project's ClickHouse rows.
 
 `spec` writes Markdown to stdout. See the [proposal and comparison walkthrough](docs/integrations/spec.md) for reusing MCP results, checking a changed dependency and comparing verified runs. Both `spec` and `compare` work offline.
+
+`snapshot` uses direct workspace search and impact to [attach a decision trace](docs/integrations/spec.md#repeatable-workspace-snapshots). Only `--brief` sends metadata to an explicitly configured chat provider. Reindex changed parser versions with a delta refresh before measuring latency.
 
 ## MCP tools
 

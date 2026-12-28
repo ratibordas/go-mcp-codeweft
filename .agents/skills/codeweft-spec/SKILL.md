@@ -13,6 +13,8 @@ For a requested snapshot, follow [Attach a graph snapshot](../../../docs/integra
 
 For a repeatable [local review](../../../docs/integrations/spec.md), request `intent: "change"` and `include_hashes: true` with direct or rerank search. Save the structured result privately. Draft the human decisions and scenario first. Run `codeweft spec` on the draft or the previous proposal, keeping edits outside the generated review. Use `--manual` only for locally inspected ranges. Review conflicts and check missing roles yourself before accepting the output.
 
+For a reusable workspace plan, run [snapshot](../../../docs/integrations/spec.md#repeatable-workspace-snapshots) after discovering decision symbols. Keep one decision for the actual write and one for any shared guard. Compare the private attachment with `--previous` on refresh. Use `--brief` only with an approved provider. Always open the write, replay or error branch, caller and a test assertion before trusting a short selection. A missing consumer is a reason to inspect the full trace.
+
 For each changed behavior record a compact trace in the design or private review:
 
 - Current observable contract and supporting evidence, including project, generation, symbol or heading and verified range.

@@ -45,13 +45,41 @@ Before drafting a plan, run `search_context` to locate the behavior. Trace the d
 {"repository_ids":["web","api"],"origin_repository_id":"api","symbol":"GET /api/orders","direction":"both","depth":1,"max_tokens":1000}
 ```
 
-If a name appears twice, replace `symbol` with `path` and use depth 2. A file result can include neighbors of several declarations. Only draw direct edges from a depth-1 symbol result after checking the call site. Check dynamic requests, callbacks and missing tests in source. Record manual links separately. Never infer a cross-project contract from names or an empty result.
+For duplicate names, use `relative/path#symbol`. A path-only result may cover several declarations. For local impact, `hops` counts the shortest traversal. A direct `call_line` belongs to the caller file, which is the origin downstream and the returned match upstream. Check that line before claiming a direct call. A two-hop match omits the intermediate node. Inspect dynamic requests, inferred callbacks and missing tests in source. Keep manual links separate.
 
 When an attachment is useful, save a private `graph.json` beside the draft. Use an array of calls, each with `tool`, `arguments` and the corresponding `structuredContent`. Keep only relevant calls. Include the capture time, scope exclusions and the revision per checkout. Record file hashes for dirty files or exported source selections. Keep repository states, generations, warnings, gaps and truncation. Label partial traces and failed lookups. Skip raw source, credentials and absolute roots. Keep private attachments out of public proposals.
 
 Link it as `[Dependency snapshot](graph.json)`. Summarize the verified chain, affected decisions, unanswered questions and acceptance tests in the draft. A snapshot covers only the queried neighborhood. The offline `spec` command still takes a single-project search result.
 
 Before implementation, repeat the scoped search and impact calls. Compare repository IDs, generations, hashes and relevant ranges. If any project is pending, a generation changed between calls or the checkout differs, mark the affected trace stale. Recheck it before replacing the attachment. Preserve the author's decisions and flag any whose evidence changed.
+
+## Repeatable workspace snapshots
+
+The operator controls [workspace.json](workspace.md). A private plan selects configured IDs and one to eight unique decision names. Save as `plan.json` after identifying the symbols.
+
+```json
+{
+  "repository_ids": ["web", "api"],
+  "question": "GET /api/orders",
+  "decisions": [
+    {"name":"Response format", "repository_id":"api", "symbol":"GET /api/orders"},
+    {"name":"List rendering", "repository_id":"web", "symbol":"client.ts#listOrders"}
+  ]
+}
+```
+
+```sh
+export CODEWEFT_MODE=direct
+codeweft snapshot --workspace workspace.json --plan plan.json --check
+codeweft snapshot --workspace workspace.json --plan plan.json > graph.json
+codeweft snapshot --workspace workspace.json --plan plan.json --previous graph.json > review.json
+```
+
+Run outside the indexed roots. Keep the resolved paths from `--check` local. It reports a build revision when available and does not open the database. The normal command uses one bounded change search plus a one-hop impact query per decision. It rejects pending or inconsistent generations. Link the resulting JSON privately and record checkout revisions and exclusions in the plan. The file contains repository identities, generations, roles, gaps, truncation, ranges, hashes and links. It omits source excerpts, document quotes and timings. Preserve the plan and previous snapshot until review succeeds. A moved or deleted origin can fail regeneration and needs fresh discovery.
+
+Compare `changed` entries with the draft. Changes to project identity or generation flag every decision conservatively. A matching snapshot only covers the selected neighborhood. Source edits are still possible after verification. Keep the original decisions in Markdown.
+
+An optional `--brief` replaces full JSON with a partial reading list. Configure the approved OpenAI-compatible chat profile as for `probe-chat`. It receives the question, repository IDs, relative paths, symbols, headings, ranges and relation metadata, up to the reranker's candidate cap. It can only order supplied references. Codeweft pins the decision origins, reserves up to four consumer or contract entries, returns at most ten extra locations, and repeats the snapshot after ranking to reject changes. The extra search and graph reads cost time. Cited text, credentials and source bodies are excluded from the model payload. Keep the full trace for gaps, manual checks and comparisons. Check the actual write guard, conflicting requests, shared consumers and test assertions in source.
 
 ## Compare matched runs
 
