@@ -50,24 +50,26 @@ type IndexedFile struct {
 }
 
 type Candidate struct {
-	ID         string  `json:"id,omitempty"`
-	Ref        string  `json:"ref,omitempty"`
-	Type       string  `json:"type,omitempty"`
-	Match      string  `json:"match,omitempty"`
-	Language   string  `json:"language,omitempty"`
-	Extension  string  `json:"extension,omitempty"`
-	Path       string  `json:"path"`
-	Symbol     string  `json:"symbol,omitempty"`
-	Relation   string  `json:"relation,omitempty"`
-	Direction  string  `json:"direction,omitempty"`
-	Resolution string  `json:"resolution,omitempty"`
-	Heading    string  `json:"heading,omitempty"`
-	FileHash   string  `json:"file_hash,omitempty"`
-	StartLine  uint32  `json:"start_line"`
-	EndLine    uint32  `json:"end_line"`
-	Score      float64 `json:"score,omitempty"`
-	Weight     float64 `json:"weight,omitempty"`
-	Content    string  `json:"content,omitempty"`
+	RepositoryID string  `json:"repository_id,omitempty"`
+	Generation   uint64  `json:"generation,omitempty"`
+	ID           string  `json:"id,omitempty"`
+	Ref          string  `json:"ref,omitempty"`
+	Type         string  `json:"type,omitempty"`
+	Match        string  `json:"match,omitempty"`
+	Language     string  `json:"language,omitempty"`
+	Extension    string  `json:"extension,omitempty"`
+	Path         string  `json:"path"`
+	Symbol       string  `json:"symbol,omitempty"`
+	Relation     string  `json:"relation,omitempty"`
+	Direction    string  `json:"direction,omitempty"`
+	Resolution   string  `json:"resolution,omitempty"`
+	Heading      string  `json:"heading,omitempty"`
+	FileHash     string  `json:"file_hash,omitempty"`
+	StartLine    uint32  `json:"start_line"`
+	EndLine      uint32  `json:"end_line"`
+	Score        float64 `json:"score,omitempty"`
+	Weight       float64 `json:"weight,omitempty"`
+	Content      string  `json:"content,omitempty"`
 }
 
 type SearchRequest struct {
@@ -148,22 +150,24 @@ type RetrievalResult struct {
 }
 
 type Evidence struct {
-	FileHash   string `json:"file_hash,omitempty"`
-	Role       string `json:"role,omitempty"`
-	ID         string `json:"id"`
-	Type       string `json:"type"`
-	Language   string `json:"language,omitempty"`
-	Extension  string `json:"extension"`
-	Path       string `json:"path"`
-	Symbol     string `json:"symbol,omitempty"`
-	Relation   string `json:"relation,omitempty"`
-	Direction  string `json:"direction,omitempty"`
-	Resolution string `json:"resolution,omitempty"`
-	Format     string `json:"format,omitempty"`
-	Heading    string `json:"heading,omitempty"`
-	StartLine  uint32 `json:"start_line"`
-	EndLine    uint32 `json:"end_line"`
-	Quote      string `json:"quote,omitempty"`
+	RepositoryID string `json:"repository_id,omitempty"`
+	Generation   uint64 `json:"generation,omitempty"`
+	FileHash     string `json:"file_hash,omitempty"`
+	Role         string `json:"role,omitempty"`
+	ID           string `json:"id"`
+	Type         string `json:"type"`
+	Language     string `json:"language,omitempty"`
+	Extension    string `json:"extension"`
+	Path         string `json:"path"`
+	Symbol       string `json:"symbol,omitempty"`
+	Relation     string `json:"relation,omitempty"`
+	Direction    string `json:"direction,omitempty"`
+	Resolution   string `json:"resolution,omitempty"`
+	Format       string `json:"format,omitempty"`
+	Heading      string `json:"heading,omitempty"`
+	StartLine    uint32 `json:"start_line"`
+	EndLine      uint32 `json:"end_line"`
+	Quote        string `json:"quote,omitempty"`
 }
 
 type Freshness struct {
@@ -193,23 +197,33 @@ type Gap struct {
 	Reason string `json:"reason"`
 }
 
+type RepositoryState struct {
+	RepositoryID string   `json:"repository_id"`
+	Generation   uint64   `json:"generation"`
+	State        string   `json:"state"`
+	Pending      []string `json:"pending,omitempty"`
+	ProjectID    string   `json:"project_id,omitempty"`
+}
+
 type ContextResult struct {
-	ProjectID string     `json:"project_id,omitempty"`
-	Gaps      []Gap      `json:"gaps,omitempty"`
-	Summary   string     `json:"summary"`
-	Evidence  []Evidence `json:"evidence"`
-	Warnings  []string   `json:"warnings"`
-	Freshness Freshness  `json:"freshness"`
-	Timing    Timing     `json:"timing"`
-	Budget    Budget     `json:"budget"`
+	Repositories []RepositoryState `json:"repositories,omitempty"`
+	ProjectID    string            `json:"project_id,omitempty"`
+	Gaps         []Gap             `json:"gaps,omitempty"`
+	Summary      string            `json:"summary"`
+	Evidence     []Evidence        `json:"evidence"`
+	Warnings     []string          `json:"warnings"`
+	Freshness    Freshness         `json:"freshness"`
+	Timing       Timing            `json:"timing"`
+	Budget       Budget            `json:"budget"`
 }
 
 type ImpactResult struct {
-	Freshness  *Freshness  `json:"freshness,omitempty"`
-	Origin     Candidate   `json:"origin"`
-	Matches    []Candidate `json:"matches"`
-	Warnings   []string    `json:"warnings"`
-	Generation uint64      `json:"generation"`
-	Timing     Timing      `json:"timing"`
-	Budget     Budget      `json:"budget"`
+	Repositories []RepositoryState `json:"repositories,omitempty"`
+	Freshness    *Freshness        `json:"freshness,omitempty"`
+	Origin       Candidate         `json:"origin"`
+	Matches      []Candidate       `json:"matches"`
+	Warnings     []string          `json:"warnings"`
+	Generation   uint64            `json:"generation"`
+	Timing       Timing            `json:"timing"`
+	Budget       Budget            `json:"budget"`
 }

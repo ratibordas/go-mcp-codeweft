@@ -18,9 +18,9 @@ type submittedDocument struct {
 	Quote string `json:"quote"`
 }
 
-func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest, sink core.ProgressSink) (core.ContextResult, error) {
+func NormalizeSearch(request core.SearchRequest) (core.SearchRequest, error) {
 	if strings.TrimSpace(request.Question) == "" {
-		return core.ContextResult{}, errors.New("question is required")
+		return request, errors.New("question is required")
 	}
 	switch request.Intent {
 	case "":
@@ -29,16 +29,21 @@ func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest,
 		}
 	case "lookup", "change":
 	default:
-		return core.ContextResult{}, errors.New("intent must be lookup or change")
+		return request, errors.New("intent must be lookup or change")
 	}
 	paths, err := cleanPaths(request.Paths)
+	request.Paths = paths
+	return request, err
+}
+
+func (s *Service) SearchContext(ctx context.Context, request core.SearchRequest, sink core.ProgressSink) (core.ContextResult, error) {
+	request, err := NormalizeSearch(request)
 	if err != nil {
 		return core.ContextResult{}, err
 	}
-	if err := s.checkScope(paths); err != nil {
+	if err := checkScope(s.cfg.Root, request.Paths); err != nil {
 		return core.ContextResult{}, err
 	}
-	request.Paths = paths
 	if s.cfg.Direct != nil {
 		return s.directSearch(ctx, request, sink)
 	}
@@ -69,7 +74,7 @@ func (s *Service) Impact(ctx context.Context, request core.ImpactRequest, sink c
 		if err != nil {
 			return core.ImpactResult{}, err
 		}
-		if err := s.checkScope([]string{p}); err != nil {
+		if err := checkScope(s.cfg.Root, []string{p}); err != nil {
 			return core.ImpactResult{}, err
 		}
 		request.Path = p
@@ -269,7 +274,7 @@ func (s *Service) validateImpact(raw json.RawMessage, state *runState, maxTokens
 		Origin: compactCandidate(origin), Matches: matches, Warnings: uniqueStrings(state.ledger.warnings),
 		Generation: state.ledger.generation, Timing: timing(state),
 	}
-	result.Matches, result.Budget = budgetCandidates(result.Origin, result.Matches, maxTokens)
+	result.Matches, result.Budget = BudgetCandidates(result.Origin, result.Matches, maxTokens)
 	return result, nil
 }
 
@@ -370,6 +375,14 @@ func requestedTokens(requested, fallback int) int {
 	return min(max(requested, 256), 12000)
 }
 
+// BudgetContext applies the same coverage and byte limits after workspace merging.
+func BudgetContext(result core.ContextResult, requested int, change bool, gaps map[string]string) core.ContextResult {
+	if change {
+		return budgetChange(result, requested, gaps)
+	}
+	return budgetContext(result, requested)
+}
+
 func budgetContext(result core.ContextResult, requested int) core.ContextResult {
 	// Count the serialized evidence payload, including compact gap metadata.
 	header, _ := json.Marshal(struct {
@@ -398,7 +411,7 @@ func budgetContext(result core.ContextResult, requested int) core.ContextResult 
 	return result
 }
 
-func budgetCandidates(origin core.Candidate, matches []core.Candidate, requested int) ([]core.Candidate, core.Budget) {
+func BudgetCandidates(origin core.Candidate, matches []core.Candidate, requested int) ([]core.Candidate, core.Budget) {
 	result := make([]core.Candidate, 0, len(matches))
 	used := encodedTokens(origin)
 	truncated := false

@@ -71,6 +71,7 @@ func runTo(ctx context.Context, args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	projectRoot := flags.String("project", "", "project root")
+	workspace := flags.String("workspace", "", "operator-controlled workspace JSON for serve")
 	configPath := flags.String("config", "", "configuration file")
 	full := flags.Bool("full", false, "full index")
 	question := flags.String("question", "", "search question")
@@ -87,6 +88,17 @@ func runTo(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	if *workspace != "" {
+		if command != "serve" || *projectRoot != "" || *configPath != "" {
+			return errors.New("--workspace requires serve without --project or --config")
+		}
+		ws, err := app.OpenWorkspace(*workspace, os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		defer ws.Close()
+		return mcpserver.Run(ctx, mcpserver.Services{Workspace: ws, Version: version})
 	}
 	if command == "search" && *question == "" {
 		return errors.New("--question is required")

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/ratibordas/go-mcp-codeweft/internal/app"
 	"github.com/ratibordas/go-mcp-codeweft/internal/core"
 	"github.com/ratibordas/go-mcp-codeweft/internal/indexer"
 )
@@ -19,8 +20,9 @@ type CommandService interface {
 }
 
 type Services struct {
-	Commands CommandService
-	Version  string
+	Workspace *app.Workspace
+	Commands  CommandService
+	Version   string
 }
 
 type searchInput struct {
@@ -46,6 +48,10 @@ type refreshInput struct {
 type statusInput struct{}
 
 func registerTools(server *mcp.Server, services Services) {
+	if services.Workspace != nil {
+		registerWorkspace(server, services.Workspace)
+		return
+	}
 	compact := os.Getenv("CODEWEFT_COMPACT") == "true"
 	mcp.AddTool(server, &mcp.Tool{Name: "search_context", Description: "Ask the local repository agent for compact current context with exact cited locations."},
 		func(ctx context.Context, request *mcp.CallToolRequest, input searchInput) (*mcp.CallToolResult, core.ContextResult, error) {

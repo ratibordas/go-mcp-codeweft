@@ -7,6 +7,8 @@ description: Find code, documentation and change impact with Codeweft MCP using 
 
 Confirm the MCP server targets the intended checkout from trusted client configuration. If the root is unknown or wrong, skip that server. Never send a new filesystem root in a question.
 
+When the server requires `repository_ids`, choose only authorized IDs from the trusted workspace configuration. Set `origin_repository_id` for impact. Keep each location's repository ID and generation together. Check every repository state for pending or unavailable evidence. Use single-project search for offline spec review.
+
 Check the selected server policy in trusted host settings. Use a worker only with `CODEWEFT_MODE=direct`. Never use a cloud worker under local-only policy or pair a worker with `rerank` or `legacy`. If the policy cannot be verified, avoid delegation. When delegation is authorized and the host exposes a cheaper read-only worker with the right tools, give one worker the question, permitted scope, required roles and a single output budget. Ask it to run this search once and return a deduplicated list of verified locations, relations and missing roles. Do not delegate again or repeat its successful search. Otherwise use MCP directly. Do not assume a subscription covers an API, select a paid fallback, or change host configuration.
 
 1. Call `search_context` with a concrete domain anchor and goal. Start with `max_tokens` of 1200, adjusting to the task. Use relative `paths` only when the scope is known. Include “Markdown docs” when requirements matter.

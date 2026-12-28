@@ -13,8 +13,16 @@ import (
 )
 
 type Store struct {
-	conn clickhouse.Conn
-	db   string
+	conn         clickhouse.Conn
+	db           string
+	searchShares int
+}
+
+// SearchShare borrows the same connection pool with a per-query share of
+// the lexical row limits. The original store still owns the connection.
+func (s Store) SearchShare(projects int) *Store {
+	s.searchShares = max(1, projects)
+	return &s
 }
 
 const embeddingDimensions = 1024

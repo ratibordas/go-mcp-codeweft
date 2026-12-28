@@ -36,6 +36,6 @@
 
 ## 7. Multi-repository support last
 
-- [ ] 7.1 After single-project acceptance, add allowlisted repository selection. Exercise collisions, traversal, symlink rejection and legacy single-root behavior.
-- [ ] 7.2 Verify cross-project contract edges, partial failure, bounded concurrent search, per-project refresh and isolated cleanup.
-- [ ] 7.3 Compare a real authorized workspace with isolated project queries. Rerun acceptance, verify rollback and document remaining limitations.
+- [x] 7.1 After single-project acceptance, add allowlisted repository selection. Exercise collisions, traversal, symlink rejection and legacy single-root behavior.
+- [x] 7.2 Verify cross-project contract edges, partial failure, bounded concurrent search, per-project refresh and isolated cleanup.
+- [x] 7.3 Compare a real authorized workspace with isolated project queries. Rerun acceptance, verify rollback and document remaining limitations.

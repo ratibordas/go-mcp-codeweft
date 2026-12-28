@@ -1,0 +1,286 @@
+//go:build integration
+
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/ratibordas/go-mcp-codeweft/internal/app"
+	"github.com/ratibordas/go-mcp-codeweft/internal/core"
+	"github.com/ratibordas/go-mcp-codeweft/internal/project"
+)
+
+func workspaceClient(t *testing.T, roots map[string]string, contracts ...map[string]string) *mcp.ClientSession {
+	return connectWorkspace(t, roots, nil, contracts...)
+}
+
+func connectWorkspace(t *testing.T, roots map[string]string, options *mcp.ClientOptions, contracts ...map[string]string) *mcp.ClientSession {
+	t.Helper()
+	dsn := os.Getenv("CODEWEFT_TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("requires disposable ClickHouse")
+	}
+	var repos []map[string]string
+	for id, root := range roots {
+		repos = append(repos, map[string]string{"id": id, "root": root})
+	}
+	raw, err := json.Marshal(map[string]any{"repositories": repos, "contracts": contracts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(t.TempDir(), "workspace.json")
+	if err := os.WriteFile(cfg, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := app.OpenWorkspace(cfg, func(key string) (string, bool) {
+		v, ok := map[string]string{"CODEWEFT_CLICKHOUSE_DSN": dsn, "CODEWEFT_MODE": "direct"}[key]
+		return v, ok
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.Close() })
+	server := New(Services{Workspace: ws})
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := server.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ss.Close() })
+	client, err := mcp.NewClient(&mcp.Implementation{Name: "workspace-test", Version: "test"}, options).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func expectRefusal(t *testing.T, client *mcp.ClientSession, name string, args map[string]any) {
+	t.Helper()
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err == nil && !result.IsError {
+		t.Errorf("accepted %s %+v", name, args)
+	}
+}
+
+func TestWorkspaceScope(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	sourceFiles(t, b, map[string]string{"private.ts": "export function secret(){}"})
+	if err := os.Symlink(b, filepath.Join(a, "link")); err != nil {
+		t.Fatal(err)
+	}
+	client := workspaceClient(t, map[string]string{"a": a, "b": b})
+	for _, ids := range [][]string{nil, {}, {"absent"}, {"a", "a"}, {"a", "../b"}} {
+		expectRefusal(t, client, "search_context", map[string]any{"repository_ids": ids, "question": "secret"})
+	}
+	for _, p := range []string{"../b", "link/private.ts", filepath.Join(b, "private.ts")} {
+		expectRefusal(t, client, "search_context", map[string]any{"repository_ids": []string{"a"}, "paths": []string{p}, "question": "secret"})
+	}
+	var r core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": []string{"a"}, "question": "secret"}, &r)
+	if len(r.Evidence) != 0 || len(r.Repositories) != 1 || r.Repositories[0].RepositoryID != "a" {
+		t.Fatalf("unselected evidence: %+v", r)
+	}
+	legacy := directStoreClient(t, a)
+	expectRefusal(t, legacy, "search_context", map[string]any{"repository_ids": []string{"b"}, "question": "secret"})
+	var single core.ContextResult
+	callTool(t, legacy, "search_context", map[string]any{"question": "secret"}, &single)
+	if len(single.Evidence) != 0 || len(single.Repositories) != 0 {
+		t.Fatal("legacy discovered sibling")
+	}
+}
+
+func TestWorkspaceRefreshIsolation(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, r := range []string{a, b} {
+		sourceFiles(t, r, map[string]string{"a.ts": "export function action(){}"})
+	}
+	client := workspaceClient(t, map[string]string{"a": a, "b": b})
+	ids := []string{"a", "b"}
+	expectRefusal(t, client, "refresh_index", map[string]any{"repository_ids": []string{"a", "ghost"}, "mode": "full"})
+	var status, refresh, after struct {
+		Repositories []struct {
+			RepositoryID string           `json:"repository_id"`
+			Status       core.IndexStatus `json:"status"`
+			Refresh      core.SyncResult  `json:"refresh"`
+		}
+	}
+	callTool(t, client, "index_status", map[string]any{"repository_ids": ids}, &status)
+	if len(status.Repositories) != 2 || status.Repositories[0].Status.ActiveGeneration != 0 {
+		t.Fatal("invalid selection wrote a generation")
+	}
+	callTool(t, client, "refresh_index", map[string]any{"mode": "full", "repository_ids": []string{"b"}}, &refresh)
+	if len(refresh.Repositories) != 1 || refresh.Repositories[0].RepositoryID != "b" || refresh.Repositories[0].Refresh.Changed != 1 {
+		t.Fatalf("refresh %+v", refresh)
+	}
+	callTool(t, client, "index_status", map[string]any{"repository_ids": ids}, &after)
+	if after.Repositories[0].Status.ActiveGeneration != 0 || after.Repositories[1].Status.ActiveGeneration == 0 {
+		t.Fatalf("status %+v", after)
+	}
+	if err := os.Rename(b, filepath.Join(t.TempDir(), "gone")); err != nil {
+		t.Fatal(err)
+	}
+	var out core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": ids, "question": "action"}, &out)
+	if len(out.Evidence) != 1 || out.Evidence[0].RepositoryID != "a" || out.Repositories[1].State != "unavailable" || out.Freshness.State != "partial" {
+		t.Fatalf("partial %+v", out)
+	}
+}
+
+func TestWorkspaceImpact(t *testing.T) {
+	web, api, other := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, r := range []string{web, other} {
+		sourceFiles(t, r, map[string]string{"client.ts": "export function listOrders() {return fetch('/api/orders')}\nexport function addOrder() {return fetch('/api/orders',{method:'POST'})}\n"})
+	}
+	sourceFiles(t, api, map[string]string{"app/api/orders/route.ts": "export function GET(){}\nexport function POST(){}\n"})
+	client := workspaceClient(t, map[string]string{"web": web, "api": api, "other": other}, map[string]string{"consumer": "web", "provider": "api", "method": "GET", "route": "/api/orders"})
+	args := map[string]any{"repository_ids": []string{"api", "web", "other"}, "symbol": "listOrders", "direction": "both", "depth": 1}
+	expectRefusal(t, client, "impact_analysis", args)
+	args["origin_repository_id"] = "absent"
+	expectRefusal(t, client, "impact_analysis", args)
+	args["origin_repository_id"] = "web"
+	var out core.ImpactResult
+	callTool(t, client, "impact_analysis", args, &out)
+	if len(out.Matches) != 1 || out.Origin.RepositoryID != "web" || out.Origin.Generation == 0 || out.Matches[0].RepositoryID != "api" || out.Matches[0].Generation == 0 || out.Matches[0].Symbol != "GET /api/orders" || out.Matches[0].Direction != "downstream" || out.Matches[0].Resolution != "contract" || out.Matches[0].Content != "" {
+		t.Fatalf("downstream %+v", out)
+	}
+	args["direction"] = "upstream"
+	args["origin_repository_id"] = "api"
+	args["symbol"] = "GET /api/orders"
+	callTool(t, client, "impact_analysis", args, &out)
+	if len(out.Matches) != 1 || out.Matches[0].RepositoryID != "web" || out.Matches[0].Symbol != "listOrders" {
+		t.Fatalf("upstream %+v", out)
+	}
+	args["repository_ids"] = []string{"api", "other"}
+	callTool(t, client, "impact_analysis", args, &out)
+	if len(out.Matches) != 0 {
+		t.Fatalf("unmapped caller %+v", out)
+	}
+	args["repository_ids"] = []string{"api", "web"}
+	sourceFiles(t, web, map[string]string{"client.ts": "export function listOrders() {return fetch('/api/orders',{method:'POST'})}\n"})
+	callTool(t, client, "impact_analysis", args, &out)
+	if len(out.Matches) != 0 {
+		t.Fatalf("wrong method %+v", out)
+	}
+}
+
+func TestWorkspaceRechecksAfterSlowPeer(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, r := range []string{a, b} {
+		sourceFiles(t, r, map[string]string{"a.ts": "export function current(){}"})
+	}
+	client := workspaceClient(t, map[string]string{"a": a, "b": b})
+	lock, err := project.LockWriter(t.Context(), b)
+	if err != nil {
+		t.Skip("writer lock unavailable")
+	}
+	defer lock.Close()
+	type response struct {
+		result *mcp.CallToolResult
+		err    error
+	}
+	done := make(chan response, 1)
+	go func() {
+		r, e := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "search_context", Arguments: map[string]any{"question": "current", "repository_ids": []string{"a", "b"}}})
+		done <- response{r, e}
+	}()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("healthy repository failed to index while a peer was blocked")
+		}
+		var status app.IndexReport
+		callTool(t, client, "index_status", map[string]any{"repository_ids": []string{"a"}}, &status)
+		if status.Repositories[0].Status.ActiveGeneration > 0 {
+			break
+		}
+	}
+	sourceFiles(t, a, map[string]string{"a.ts": "export function removed(){}"})
+	lock.Close()
+	reply := <-done
+	if reply.err != nil || reply.result.IsError {
+		t.Fatalf("search failed %+v", reply)
+	}
+	raw, _ := json.Marshal(reply.result.StructuredContent)
+	var out core.ContextResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Repositories[0].State != "pending" || len(out.Evidence) != 1 || out.Evidence[0].RepositoryID != "b" {
+		t.Fatalf("stale after waiting: %+v", out)
+	}
+}
+
+func TestWorkspaceBoundedSearch(t *testing.T) {
+	ids := []string{"a", "b", "c"}
+	roots := map[string]string{}
+	for _, id := range ids {
+		root := t.TempDir()
+		roots[id] = root
+		sourceFiles(t, root, map[string]string{"same.ts": "export function target(){}"})
+		lock, err := project.LockWriter(t.Context(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+	}
+	started := make(chan string, 3)
+	client := connectWorkspace(t, roots, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+		if strings.Contains(r.Params.Message, " selected:") {
+			started <- r.Params.Message
+		}
+	}})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "search_context", Arguments: map[string]any{"repository_ids": ids, "question": "target"}, Meta: mcp.Meta{"progressToken": "bounded"}})
+		done <- err
+	}()
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("two repositories did not start")
+		}
+	}
+	select {
+	case <-started:
+		t.Fatal("third repository started while two were waiting")
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("canceled search succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled search did not exit")
+	}
+}
+
+func TestWorkspaceCollisions(t *testing.T) {
+	roots := map[string]string{"west": t.TempDir(), "east": t.TempDir()}
+	for _, root := range roots {
+		sourceFiles(t, root, map[string]string{"src/index.ts": "export function confirmOrder() {}\n"})
+	}
+	client := workspaceClient(t, roots)
+	var result core.ContextResult
+	callTool(t, client, "search_context", map[string]any{"repository_ids": []string{"west", "east"}, "question": "confirmOrder", "max_tokens": 256}, &result)
+	if len(result.Repositories) != 2 || len(result.Evidence) != 2 || result.Budget.Used > 256 || result.Evidence[0].ID == result.Evidence[1].ID {
+		t.Fatalf("collision: %+v", result)
+	}
+	for n, id := range []string{"east", "west"} {
+		e := result.Evidence[n]
+		if e.RepositoryID != id || e.Generation == 0 || e.Generation != result.Repositories[n].Generation || e.Symbol != "confirmOrder" || e.Path != "src/index.ts" {
+			t.Errorf("evidence: %+v", e)
+		}
+	}
+}

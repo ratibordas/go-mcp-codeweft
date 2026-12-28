@@ -6,14 +6,18 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const instructions = "Use search_context before broad repository scanning and impact_analysis before changing shared code. Every tool delegates investigation to the local Codeweft model agent and returns compact, current repository locations."
+const instructions = "Use search_context before broad repository scanning and impact_analysis before changing shared code. Check freshness before relying on a location."
 
 func New(services Services) *mcp.Server {
 	version := services.Version
 	if version == "" {
 		version = "dev"
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "codeweft", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	guide := instructions
+	if services.Workspace != nil {
+		guide += " Select explicit repository_ids for every operation and a single origin_repository_id for impact. Check each repository's state separately."
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "codeweft", Version: version}, &mcp.ServerOptions{Instructions: guide})
 	registerTools(server, services)
 	return server
 }

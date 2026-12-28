@@ -24,6 +24,7 @@ type Match struct {
 }
 
 type Graph struct {
+	fetchers    map[string][]string
 	routes      nextRoutes
 	unitsByID   map[string]core.CodeUnit
 	idsByPath   map[string][]string
@@ -35,6 +36,7 @@ type Graph struct {
 
 func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	g := &Graph{
+		fetchers:    make(map[string][]string),
 		unitsByID:   make(map[string]core.CodeUnit, len(units)),
 		idsByPath:   make(map[string][]string),
 		idsByName:   make(map[string][]string),
@@ -77,6 +79,9 @@ func New(units []core.CodeUnit, edges []core.CodeEdge) *Graph {
 	seen := map[string]bool{}
 	for _, edge := range sortedEdges(edges) {
 		if edge.Relation == "fetches" {
+			if u, ok := g.unitsByID[edge.SourceID]; ok && u.FileHash == edge.FileHash && edge.TargetID != "" {
+				g.fetchers[edge.TargetID] = append(g.fetchers[edge.TargetID], edge.SourceID)
+			}
 			edge.TargetID = g.routes.match(edge.TargetID)
 			edge.Resolution = "local"
 		}
@@ -162,6 +167,16 @@ func (g *Graph) Neighbors(ids []string, direction string, depth int) []Match {
 		return result[i].Distance < result[j].Distance
 	})
 	return result
+}
+
+// Fetchers preserves literal requests even if there is no local provider.
+// Only an operator mapping may use these to cross project boundaries.
+func (g *Graph) Fetchers(endpoint string) []core.Candidate {
+	var out []core.Candidate
+	for _, id := range uniqueSorted(g.fetchers[endpoint]) {
+		out = append(out, candidate(g.unitsByID[id], "fetches"))
+	}
+	return out
 }
 
 // Lookup resolves an unambiguous declaration without traversing its edges.

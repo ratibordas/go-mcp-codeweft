@@ -35,11 +35,20 @@ func inScope(p string, paths []string) bool {
 	return len(paths) == 0
 }
 
-func (s *Service) checkScope(paths []string) error {
+// CheckScope rejects unsafe paths before a workspace starts any index work.
+func CheckScope(root string, paths []string) error {
+	cleaned, err := cleanPaths(paths)
+	if err != nil {
+		return err
+	}
+	return checkScope(root, cleaned)
+}
+
+func checkScope(projectRoot string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	root, err := os.OpenRoot(s.cfg.Root)
+	root, err := os.OpenRoot(projectRoot)
 	if err != nil {
 		return err
 	}
@@ -164,11 +173,21 @@ func (s *Service) directSearch(ctx context.Context, req core.SearchRequest, sink
 			raw.Warnings = append(raw.Warnings, warning)
 		}
 	}
+	result, err := s.VerifySearch(ctx, req, raw, 32<<20)
+	timing.Indexing, timing.Retrieval, timing.Total = raw.Indexing, raw.Retrieval, time.Since(started)
+	result.Timing = timing
+	return result, err
+}
+
+// VerifySearch validates direct candidates at publication, after all selected
+// repositories have finished retrieval, with a share of the file read limit.
+func (s *Service) VerifySearch(ctx context.Context, req core.SearchRequest, raw core.RetrievalResult, limit int64) (core.ContextResult, error) {
 	v, err := s.verify(raw.Generation, req.Paths, raw.Pending)
 	if err != nil {
 		return core.ContextResult{}, err
 	}
 	defer v.root.Close()
+	v.remaining = limit
 	result := core.ContextResult{Summary: "Current project locations.", Evidence: []core.Evidence{}, Warnings: raw.Warnings}
 	if req.IncludeHashes {
 		result.ProjectID = s.cfg.ProjectID
@@ -213,14 +232,7 @@ func (s *Service) directSearch(ctx context.Context, req core.SearchRequest, sink
 	}
 	result.Freshness = v.result()
 	requested := requestedTokens(req.MaxTokens, s.cfg.MaxTokens)
-	if req.Intent == "change" {
-		result = budgetChange(result, requested, unverified)
-	} else {
-		result = budgetContext(result, requested)
-	}
-	timing.Indexing, timing.Retrieval, timing.Total = raw.Indexing, raw.Retrieval, time.Since(started)
-	result.Timing = timing
-	return result, nil
+	return BudgetContext(result, requested, req.Intent == "change", unverified), nil
 }
 
 func (s *Service) directImpact(ctx context.Context, req core.ImpactRequest, sink core.ProgressSink) (core.ImpactResult, error) {
@@ -255,7 +267,7 @@ func (s *Service) directImpact(ctx context.Context, req core.ImpactRequest, sink
 		seen[key] = true
 		matches = append(matches, compactCandidate(item))
 	}
-	result.Matches, result.Budget = budgetCandidates(result.Origin, matches, requestedTokens(req.MaxTokens, s.cfg.MaxTokens))
+	result.Matches, result.Budget = BudgetCandidates(result.Origin, matches, requestedTokens(req.MaxTokens, s.cfg.MaxTokens))
 	if result.Budget.Used > result.Budget.Requested {
 		return core.ImpactResult{}, errors.New("impact origin exceeds location budget")
 	}
@@ -263,6 +275,39 @@ func (s *Service) directImpact(ctx context.Context, req core.ImpactRequest, sink
 	result.Freshness = &fresh
 	result.Timing.Total = time.Since(started)
 	return result, nil
+}
+
+// VerifyLocations checks the final workspace snapshot after all project
+// refreshes have settled. No source, hashes or internal IDs leave this step.
+func (s *Service) VerifyLocations(ctx context.Context, id string, generation uint64, items []core.Candidate, limit int64) ([]core.Candidate, error) {
+	v, err := s.verify(generation, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer v.root.Close()
+	v.remaining = limit
+	locations := make([]core.Candidate, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		key := locationKey(item.Path, item.Symbol, item.StartLine, item.EndLine)
+		if seen[key] {
+			continue
+		}
+		if _, ok := v.current(item); !ok {
+			return nil, errors.New("workspace location pending")
+		}
+		seen[key] = true
+		c := compactCandidate(item)
+		c.RepositoryID, c.Generation = id, generation
+		locations = append(locations, c)
+	}
+	if s.cfg.Index.Status().ActiveGeneration != generation {
+		return nil, errors.New("workspace generation changed")
+	}
+	return locations, nil
 }
 
 // The optional provider may order refs only. Resolve them against immutable

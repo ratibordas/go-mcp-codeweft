@@ -49,12 +49,24 @@ func New(cfg Config) *Service {
 }
 
 func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink core.ProgressSink) (core.RetrievalResult, error) {
+	return s.RetrieveShare(ctx, req, sink, 1, nil)
+}
+
+// RetrieveShare partitions each lexical list and candidate envelope between
+// selected repositories. Workspace retrieval disables all vector branches.
+func (s *Service) RetrieveShare(ctx context.Context, req core.SearchRequest, sink core.ProgressSink, projects int, lexical SearchStore) (core.RetrievalResult, error) {
+	if projects < 1 || projects > 50 {
+		return core.RetrievalResult{}, errors.New("invalid project count")
+	}
 	started := time.Now()
 	if strings.TrimSpace(req.Question) == "" {
 		return core.RetrievalResult{}, errors.New("question is required")
 	}
 	if s == nil || s.cfg.Freshener == nil || s.cfg.Store == nil {
 		return core.RetrievalResult{}, errors.New("retrieval service is not configured")
+	}
+	if lexical == nil {
+		lexical = s.cfg.Store
 	}
 	paths, err := normalizePaths(req.Paths)
 	if err != nil {
@@ -90,7 +102,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 		if origin, ok := g.Lookup(route); ok && origin.Type == "route" {
 			items := expandGraph(g, []string{route}, searchPaths, s.cfg.GraphDepth)
 			return core.RetrievalResult{
-				Pending: syncResult.Pending, Candidates: withinCandidateBudget(items, candidateTokenBudget),
+				Pending: syncResult.Pending, Candidates: withinCandidateBudget(items, candidateTokenBudget/projects),
 				Warnings: compactIndexWarnings(syncResult.Warnings), Generation: syncResult.Generation,
 				Indexing: indexing, Retrieval: time.Since(retrievalStarted),
 			}, nil
@@ -107,11 +119,11 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	}
 	results := make(chan searchResult, 3)
 	go func() {
-		items, searchErr := s.cfg.Store.SearchCode(ctx, s.cfg.ProjectID, query, rankQuery, searchPaths, 50)
+		items, searchErr := lexical.SearchCode(ctx, s.cfg.ProjectID, query, rankQuery, searchPaths, 50/projects)
 		results <- searchResult{kind: "code", candidates: items, err: searchErr}
 	}()
 	go func() {
-		items, searchErr := s.cfg.Store.SearchDocsFTS(ctx, s.cfg.ProjectID, query, searchPaths, 50)
+		items, searchErr := lexical.SearchDocsFTS(ctx, s.cfg.ProjectID, query, searchPaths, 50/projects)
 		results <- searchResult{kind: "docs", candidates: items, err: searchErr}
 	}()
 	go func() {
@@ -185,7 +197,7 @@ func (s *Service) Retrieve(ctx context.Context, req core.SearchRequest, sink cor
 	for index := range candidates {
 		candidates[index] = focusCandidate(candidates[index], terms)
 	}
-	candidates = withinCandidateBudget(candidates, candidateTokenBudget)
+	candidates = withinCandidateBudget(candidates, candidateTokenBudget/projects)
 	sort.Strings(warnings)
 	return core.RetrievalResult{
 		Pending: syncResult.Pending, Candidates: candidates, Warnings: unique(warnings), Generation: syncResult.Generation,

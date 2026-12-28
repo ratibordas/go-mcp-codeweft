@@ -1,0 +1,44 @@
+# Workspace MCP
+
+Use a workspace when a task spans several trusted local checkouts. An operator supplies the following JSON outside the repositories. Keep this file and its parent directory under operator control.
+
+```json
+{
+  "repositories": [
+    {"id": "web", "root": "/work/client"},
+    {"id": "api", "root": "/work/server"}
+  ],
+  "contracts": [
+    {"consumer": "web", "provider": "api", "method": "GET", "route": "/api/orders"}
+  ]
+}
+```
+
+Configure the existing ClickHouse environment, unset `CODEWEFT_CODE_VECTORS` and start the server.
+
+```sh
+CODEWEFT_MODE=direct codeweft serve --workspace /local/settings/workspace.json
+```
+
+Choose one to eight distinct, existing, non-overlapping roots. IDs are case sensitive and use up to 48 ASCII letters, digits, underscores or hyphens, starting with a letter or digit. Each repository's regular `.codeweft.yaml` can set its usual exclusions and retrieval policy. It cannot nominate repositories or providers. Repository IDs belong to the server session. A caller who can use the server can select **any** configured repository. Use separate servers for separate trust boundaries.
+
+## Calls
+
+The workspace exposes the same four tools. Every call requires a nonempty `repository_ids` array without duplicates. Each path is relative to each selected root. No background scan starts on launch.
+
+| Tool | Example arguments |
+| --- | --- |
+| `search_context` | `{"repository_ids":["web","api"],"question":"GET /api/orders","max_tokens":1200}` |
+| `impact_analysis` | `{"repository_ids":["web","api"],"origin_repository_id":"api","symbol":"GET /api/orders","direction":"upstream","depth":1}` |
+| `index_status` | `{"repository_ids":["web","api"]}` |
+| `refresh_index` | `{"repository_ids":["api"],"mode":"delta"}` |
+
+Impact requires a single selected origin ID and exactly one symbol or path. Depth 1–2 applies to local traversal. Crossings are direct from the origin only. An exact, static JS/TS `fetch` method and path must correspond to an unambiguous parsed route in the mapped provider. The reverse direction works from the provider route. Names, interpolated URLs and coincident paths cannot establish a contract. Use at most 128 mappings.
+
+Check `repositories` in every result. Search and impact label each citation with `repository_id` and `generation`. There is no workspace-wide generation. Impact's top-level generation belongs to its origin. Pending or unavailable projects contribute no citations. An unusable origin fails impact. Larger repositories may require an explicit refresh before search. Queueing and index work share a 15-second deadline for each search, impact and status job or five minutes for refresh. Caller cancellation applies throughout.
+
+Search interleaves per-project rankings in repository ID order. It divides the 5,000 code and 50 document SQL row caps, 50 ranked results per lexical list, 12,000 candidate tokens and 32 MiB file verification allowance across the selection. The merged evidence uses one 256–12,000 token budget, default 3,500. Metadata is separate. A workspace can return fewer locations than independent searches. Narrow the selection for additional coverage. Workspace text carries the structured JSON, including repository labels. For offline `spec` use single-project search with hashes.
+
+## Recovery
+
+Stop workspace clients and let writers drain. Restart with `serve --project /work/server` and the prior environment. Existing per-project indexes remain usable. To remove one index, use the existing confirmed single-project `purge` command for that canonical root after stopping its writers. The workspace has no bulk purge operation.

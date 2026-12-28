@@ -50,7 +50,7 @@ func (s *Store) SearchCode(ctx context.Context, projectID, filterQuery, rankQuer
 		LIMIT ?`
 	args := []any{projectID, projectID, filterQuery, filterLiteral}
 	args = append(args, pathArgs...)
-	args = append(args, codeSearchPool)
+	args = append(args, codeSearchPool/max(1, s.searchShares))
 	rows, err := s.conn.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search code: %w", err)
@@ -124,7 +124,7 @@ func (s *Store) SearchDocsFTS(ctx context.Context, projectID, query string, path
         LIMIT ?`
 	args := []any{projectID, projectID, normalized}
 	args = append(args, pathArgs...)
-	args = append(args, 50)
+	args = append(args, 50/max(1, s.searchShares))
 	rows, err := s.conn.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search documentation: %w", err)
